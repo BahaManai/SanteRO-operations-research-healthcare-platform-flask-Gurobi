@@ -54,6 +54,83 @@ def test_m7_minimizes_waiting_then_assignment_cost():
     comparison = result["solution"]["comparaison_scipy"]
     assert comparison["objectif"] == pytest.approx(result["objectif"])
     assert comparison["liste_attente"] == ["P2"]
+    assert comparison["temps"] >= 0
+    assert comparison["contraintes_prises_en_compte"]
+
+
+def test_m7_prevents_mixed_gender_in_the_same_room():
+    data = {
+        "patients": [
+            {"id": "P-M", "service": "cardiologie", "gender": "M"},
+            {"id": "P-F", "service": "cardiologie", "gender": "F"},
+        ],
+        "lits": [
+            {"id": "L1", "service": "cardiologie", "room_id": "R1"},
+            {"id": "L2", "service": "cardiologie", "room_id": "R1"},
+        ],
+        "capacite_chambres": {"R1": 2},
+    }
+
+    result = solve(data, params={"horizon_jours": 1})
+
+    assert len(result["solution"]["affectations"]) == 1
+    assert len(result["solution"]["liste_attente"]) == 1
+
+
+def test_m7_hungarian_comparison_is_always_static_reference():
+    data = {
+        "patients": [
+            {
+                "id": "P1",
+                "service": "cardiologie",
+                "arrival_day": 1,
+                "stay_duration": 2,
+                "max_wait": 1,
+            }
+        ],
+        "lits": [{"id": "L1", "service": "cardiologie"}],
+    }
+
+    result = solve(data, params={"horizon_jours": 3})
+
+    comparison = result["solution"]["comparaison_scipy"]
+    assert comparison["libelle"] == "Méthode Hongroise (statique 1j)"
+    assert comparison["affectations"] == {"P1": "L1"}
+    assert comparison["temps"] >= 0
+
+
+def test_m7_isolation_blocks_other_beds_in_occupancy_indicators():
+    data = {
+        "patients": [
+            {
+                "id": "P-ISO",
+                "service": "infectiologie",
+                "isolation_required": True,
+            }
+        ],
+        "lits": [
+            {
+                "id": "L-ISO",
+                "service": "infectiologie",
+                "room_id": "R1",
+                "isolation": True,
+            },
+            {
+                "id": "L-NORMAL",
+                "service": "infectiologie",
+                "room_id": "R1",
+            },
+        ],
+        "capacite_chambres": {"R1": 2},
+    }
+
+    result = solve(data, params={"horizon_jours": 1})
+    solution = result["solution"]
+
+    assert solution["occupation_par_service_jour"]["infectiologie|1"] == 2
+    assert solution["lits_bloques_isolement_par_service_jour"]["infectiologie|1"] == 1
+    assert solution["lits_libres_par_service_jour"]["infectiologie|1"] == 0
+    assert solution["taux_occupation"]["infectiologie|1"] == pytest.approx(1)
 
 
 def test_m7_respects_compatibility_and_unavailable_beds():
@@ -294,6 +371,28 @@ def test_m7_staff_capacity_can_leave_patient_waiting():
 
     assert result["solution"]["affectations"] == {}
     assert result["solution"]["liste_attente"] == ["P1"]
+    assert "Quota d'heures de soins infirmiers dépassé" in result["solution"][
+        "motifs_attente"
+    ]["P1"]
+
+
+def test_m7_waiting_reason_explains_missing_required_equipment():
+    data = {
+        "patients": [
+            {
+                "id": "P1",
+                "service": "cardiologie",
+                "required_equipment": ["respirateur"],
+            }
+        ],
+        "lits": [{"id": "L1", "service": "cardiologie", "equipment": []}],
+    }
+
+    result = solve(data, params={"horizon_jours": 1})
+
+    assert result["solution"]["motifs_attente"]["P1"] == (
+        "Niveau de soins ou équipement (respirateur) insuffisant"
+    )
 
 
 def test_m7_cleaning_blocks_bed_without_counting_patient_as_hospitalized():
@@ -343,6 +442,29 @@ def test_m7_page_accepts_json_file():
     assert response.status_code == 200
     assert "P1".encode() in response.data
     assert "L1".encode() in response.data
+
+
+def test_m7_results_page_displays_waiting_reason():
+    client = create_app().test_client()
+    json_content = (
+        b'{"patients":[{"id":"P1","service":"cardiologie",'
+        b'"required_equipment":["respirateur"]}],'
+        b'"lits":[{"id":"L1","service":"cardiologie","equipment":[]}]}'
+    )
+
+    response = client.post(
+        "/m7/resultats",
+        data={
+            "mode": "upload",
+            "data_file": (BytesIO(json_content), "instance.json"),
+            "lits_indisponibles": "",
+        },
+        content_type="multipart/form-data",
+    )
+
+    assert response.status_code == 200
+    assert "Motif du non-placement".encode() in response.data
+    assert "Niveau de soins ou équipement (respirateur) insuffisant".encode() in response.data
 
 
 def test_m7_page_accepts_csv_file():

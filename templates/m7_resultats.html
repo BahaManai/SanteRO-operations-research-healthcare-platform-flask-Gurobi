@@ -4,62 +4,245 @@
 
 {% block extra_css %}
 <style>
-    .m7-header { margin-bottom: 1.5rem; }
-    .m7-header p, .m7-hint { color: #64748b; margin-top: .35rem; }
-    .m7-panel { background: #fff; border: 1px solid #e2e8f0; border-radius: 12px; padding: 1.25rem; margin-bottom: 1rem; }
-    .m7-panel h2 { font-size: 1.1rem; margin-bottom: .65rem; }
-    .m7-panel h3 { margin: 1rem 0 .45rem; }
-    .m7-panel p { color: #64748b; font-size: .92rem; }
-    .m7-kpis { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: .75rem; margin: 1rem 0; }
-    .m7-kpi { padding: .85rem; background: #f0f9ff; border-radius: 8px; }
-    .m7-kpi span { display: block; color: #475569; font-size: .85rem; }
-    .m7-kpi strong { display: block; color: #1f2937; font-size: 1.25rem; margin-top: .15rem; }
-    .m7-status { display: inline-block; padding: .2rem .55rem; background: #dcfce7; color: #166534; border-radius: 999px; font-weight: 700; }
+    .m7-header { display: flex; justify-content: space-between; align-items: flex-start; flex-wrap: wrap; gap: 1rem; margin-bottom: 1.25rem; }
+    .m7-header h1 { font-size: 1.65rem; color: #0f172a; margin-top: .2rem; }
+    .m7-header p, .m7-hint { color: #475569; margin-top: .25rem; font-size: .92rem; }
+    .m7-top-actions { display: flex; gap: .6rem; align-items: center; flex-wrap: wrap; }
+
+    .m7-panel { background: #fff; border: 1px solid #e2e8f0; border-radius: 12px; padding: 1.25rem; margin-bottom: 1.15rem; box-shadow: 0 1px 3px rgba(15,23,42,.04); }
+    .m7-panel h2 { font-size: 1.15rem; color: #0f172a; margin-bottom: .5rem; }
+    .m7-panel h3 { font-size: 1rem; color: #1e293b; margin: 1rem 0 .45rem; }
+    .m7-panel p { color: #475569; font-size: .92rem; }
+
+    /* KPIs visuels */
+    .m7-kpis { display: grid; grid-template-columns: repeat(auto-fit, minmax(155px, 1fr)); gap: .75rem; margin: .9rem 0 .4rem; }
+    .m7-kpi { padding: .9rem; background: #f8fafc; border: 1px solid #e2e8f0; border-radius: 10px; }
+    .m7-kpi.kpi-success { background: #f0fdf4; border-color: #bbf7d0; }
+    .m7-kpi.kpi-warn { background: #fff7ed; border-color: #fed7aa; }
+    .m7-kpi.kpi-info { background: #f0f9ff; border-color: #bae6fd; }
+    .m7-kpi span { display: block; color: #475569; font-size: .82rem; font-weight: 600; }
+    .m7-kpi strong { display: block; color: #0f172a; font-size: 1.35rem; margin-top: .2rem; }
+    .m7-kpi small { display: block; color: #64748b; font-size: .75rem; margin-top: .15rem; }
+
+    .m7-status { display: inline-flex; align-items: center; gap: .35rem; padding: .25rem .7rem; background: #dcfce7; color: #166534; border-radius: 999px; font-weight: 750; font-size: .85rem; }
     .m7-status.waiting { background: #ffedd5; color: #9a3412; }
-    .m7-table-wrap { overflow-x: auto; margin-top: .5rem; }
-    .m7-table { width: 100%; border-collapse: collapse; font-size: .9rem; }
-    .m7-table th, .m7-table td { padding: .6rem; text-align: left; border-bottom: 1px solid #e2e8f0; }
-    .m7-table th { background: #f8fafc; }
-    .m7-button { display: inline-block; border: 0; border-radius: 7px; padding: .7rem 1rem; background: #0e7490; color: #fff; font-weight: 700; text-decoration: none; }
+
+    /* Calendrier visuel / Gantt des lits */
+    .m7-legend { display: flex; flex-wrap: wrap; gap: .75rem; margin: .6rem 0 .85rem; font-size: .82rem; color: #334155; }
+    .m7-legend-item { display: inline-flex; align-items: center; gap: .35rem; }
+    .m7-legend-swatch { width: 14px; height: 14px; border-radius: 4px; display: inline-block; border: 1px solid rgba(0,0,0,.1); }
+    .cell-occupied { background: #dbeafe; color: #1e40af; border-color: #93c5fd; font-weight: 700; }
+    .cell-isolated { background: #fae8ff; color: #86198f; border-color: #e879f9; font-weight: 700; }
+    .cell-cleaning { background: #fef9c3; color: #854d0e; border-color: #fde047; font-style: italic; }
+    .cell-free { background: #f0fdf4; color: #15803d; border-color: #bbf7d0; }
+    .cell-closed { background: #f1f5f9; color: #64748b; border-color: #cbd5e1; text-decoration: line-through; }
+    .cell-blocked_iso { background: #fff1f2; color: #9f1239; border-color: #fecdd3; font-size: .78rem; }
+    .cell-initial_occupied { background: #e0e7ff; color: #3730a3; border-color: #a5b4fc; font-weight: 600; }
+
+    .m7-gantt-table th, .m7-gantt-table td { text-align: center; padding: .55rem .45rem; border: 1px solid #e2e8f0; }
+    .m7-gantt-table th:first-child, .m7-gantt-table td:first-child { text-align: left; min-width: 170px; background: #f8fafc; }
+    .m7-day-pill { display: block; padding: .35rem .45rem; border-radius: 6px; border: 1px solid transparent; font-size: .82rem; white-space: nowrap; }
+
+    /* Tableaux et barres de progression */
+    .m7-table-wrap { overflow-x: auto; margin-top: .5rem; border: 1px solid #e2e8f0; border-radius: 10px; }
+    .m7-table { width: 100%; border-collapse: collapse; font-size: .88rem; }
+    .m7-table th, .m7-table td { padding: .6rem .65rem; text-align: left; border-bottom: 1px solid #e2e8f0; vertical-align: middle; }
+    .m7-table th { background: #f1f5f9; color: #1e293b; font-weight: 700; }
+
+    .m7-badge { display: inline-block; padding: .15rem .5rem; border-radius: 999px; font-size: .76rem; font-weight: 700; }
+    .m7-badge-urg-high { background: #fee2e2; color: #991b1b; }
+    .m7-badge-urg-med { background: #fef3c7; color: #92400e; }
+    .m7-badge-urg-low { background: #e0f2fe; color: #0369a1; }
+    .m7-badge-iso { background: #fae8ff; color: #86198f; }
+
+    .m7-progress-wrap { display: flex; align-items: center; gap: .6rem; min-width: 150px; }
+    .m7-progress-bar { flex: 1; height: 10px; background: #e2e8f0; border-radius: 999px; overflow: hidden; }
+    .m7-progress-fill { height: 100%; border-radius: 999px; background: #0284c7; }
+    .m7-progress-fill.high { background: #dc2626; }
+    .m7-progress-fill.med { background: #d97706; }
+    .m7-progress-fill.low { background: #16a34a; }
+
+    /* Cartes d'explication de la liste d'attente */
+    .m7-wait-cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); gap: .75rem; margin-top: .65rem; }
+    .m7-wait-card { background: #fff7ed; border: 1px solid #fed7aa; border-left: 4px solid #ea580c; border-radius: 8px; padding: .85rem 1rem; }
+    .m7-wait-card-head { display: flex; justify-content: space-between; align-items: center; gap: .5rem; margin-bottom: .35rem; }
+    .m7-wait-card strong { color: #9a3412; font-size: .95rem; }
+    .m7-wait-reason { color: #7c2d12; font-size: .86rem; line-height: 1.4; }
+
+    /* Comparaisons côte à côte */
+    .m7-compare-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); gap: 1rem; margin-top: .65rem; }
+    .m7-compare-box { background: #f8fafc; border: 1px solid #cbd5e1; border-radius: 10px; padding: 1rem; }
+    .m7-compare-box h3 { margin-top: 0; color: #0f172a; }
+
+    .m7-button, .m7-button-secondary { display: inline-flex; align-items: center; gap: .4rem; border: 0; border-radius: 8px; padding: .65rem 1.05rem; font: inherit; font-weight: 700; text-decoration: none; cursor: pointer; font-size: .9rem; }
+    .m7-button { background: #0e7490; color: #fff; }
     .m7-button:hover { background: #155e75; }
+    .m7-button-secondary { background: #f1f5f9; color: #1e293b; border: 1px solid #cbd5e1; }
+    .m7-button-secondary:hover { background: #e2e8f0; }
     .m7-empty { color: #64748b; padding: .5rem 0; }
+
+    @media print {
+        .m7-top-actions, .navbar { display: none !important; }
+        .m7-panel { box-shadow: none; border: 1px solid #cbd5e1; break-inside: avoid; }
+    }
 </style>
 {% endblock %}
 
 {% block content %}
 <header class="m7-header">
-    <span class="module-badge">M7 · Optimisation / PLNE multi-périodes</span>
-    <h1>Résultats de l'affectation dynamique</h1>
-    <p>Page 2 — solution issue de la méthode : {{ "saisie manuelle" if mode == "manual" else "import CSV / JSON" }}.</p>
-    <p>{{ nb_patients }} patient(s) · {{ nb_lits }} lit(s)</p>
+    <div>
+        <span class="module-badge">M7 · Optimisation / PLNE multi-périodes</span>
+        <h1>Résultats de l'affectation dynamique</h1>
+        <p>Page 2 — solution issue de la méthode : {{ "saisie manuelle" if mode == "manual" else "import CSV / JSON" }} · <strong>{{ nb_patients }} patient(s)</strong> · <strong>{{ nb_lits }} lit(s)</strong> · Horizon <strong>{{ horizon }} jour(s)</strong>.</p>
+    </div>
+    <div class="m7-top-actions">
+        <form method="post" action="{{ url_for('m7.page_m7') }}" style="display:inline;">
+            <input type="hidden" name="action" value="edit">
+            <input type="hidden" name="scenario_state_json" value="{{ scenario_state_json }}">
+            <button type="submit" class="m7-button">✎ Modifier les données de ce scénario</button>
+        </form>
+        <button type="button" class="m7-button-secondary" id="export-csv-btn">⬇ Exporter le planning (CSV)</button>
+        <button type="button" class="m7-button-secondary" onclick="window.print()">🖨 Imprimer</button>
+    </div>
 </header>
 
+<!-- 2.1 RÉSUMÉ DU SOLVEUR & KPI -->
 <section class="m7-panel">
-    <h2>2.1 Résumé du solveur</h2>
-    <span class="m7-status{% if result.solution.liste_attente %} waiting{% endif %}">{{ result.statut }}</span>
+    <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:.5rem;">
+        <h2>2.1 Synthèse décisionnelle</h2>
+        <span class="m7-status{% if result.solution.liste_attente %} waiting{% endif %}">
+            Statut solveur : {{ result.statut }}
+            {% if result.solution.liste_attente %} ({{ result.solution.liste_attente|length }} en attente){% else %} (100 % admis){% endif %}
+        </span>
+    </div>
     <div class="m7-kpis">
-        <div class="m7-kpi"><span>Patients admis</span><strong>{{ result.solution.patients_affectes }}</strong></div>
-        <div class="m7-kpi"><span>Patients en attente</span><strong>{{ result.solution.liste_attente|length }}</strong></div>
-        <div class="m7-kpi"><span>Attente moyenne</span><strong>{{ "%.2f"|format(result.solution.kpi.attente_moyenne_jours) }} jour(s)</strong></div>
-        <div class="m7-kpi"><span>Attente maximale</span><strong>{{ result.solution.kpi.attente_max_jours }} jour(s)</strong></div>
-        <div class="m7-kpi"><span>Coût d'affectation</span><strong>{{ "%.2f"|format(result.objectif) }}</strong></div>
-        <div class="m7-kpi"><span>Temps de calcul</span><strong>{{ "%.4f"|format(result.temps) }} s</strong></div>
+        <div class="m7-kpi kpi-success">
+            <span>Patients admis</span>
+            <strong>{{ result.solution.patients_affectes }} / {{ nb_patients }}</strong>
+            <small>Taux d'admission : {{ result.solution.kpi.taux_admission_pct }} %</small>
+        </div>
+        <div class="m7-kpi {% if result.solution.liste_attente %}kpi-warn{% endif %}">
+            <span>Patients en attente</span>
+            <strong>{{ result.solution.liste_attente|length }}</strong>
+            <small>{% if result.solution.liste_attente %}Capacité insuffisante{% else %}Aucun refus{% endif %}</small>
+        </div>
+        <div class="m7-kpi kpi-info">
+            <span>Attente moyenne</span>
+            <strong>{{ "%.2f"|format(result.solution.kpi.attente_moyenne_jours) }} jour(s)</strong>
+            <small>Entre arrivée et admission</small>
+        </div>
+        <div class="m7-kpi">
+            <span>Attente maximale</span>
+            <strong>{{ result.solution.kpi.attente_max_jours }} jour(s)</strong>
+            <small>Parmi les patients admis</small>
+        </div>
+        <div class="m7-kpi">
+            <span>Coût d'affectation</span>
+            <strong>{{ "%.2f"|format(result.objectif or 0) }}</strong>
+            <small>Score de préférence lit</small>
+        </div>
+        <div class="m7-kpi">
+            <span>Temps de calcul</span>
+            <strong>{{ "%.4f"|format(result.temps) }} s</strong>
+            <small>Gurobi PLNE hiérarchique</small>
+        </div>
     </div>
 </section>
 
+<!-- 2.2 CALENDRIER VISUEL D'OCCUPATION DES LITS (GANTT) -->
+{% if result.solution.planning_lits %}
 <section class="m7-panel">
-    <h2>2.2 Admissions prévues</h2>
-    {% if result.solution.affectations %}
+    <h2>2.2 Calendrier visuel d'occupation des lits (Jour 1 à Jour {{ horizon }})</h2>
+    <p>Vue d'ensemble instantanée pour le gestionnaire de lits : survolez une case pour voir le détail clinique du séjour.</p>
+
+    <div class="m7-legend">
+        <span class="m7-legend-item"><span class="m7-legend-swatch cell-occupied"></span> Patient hospitalisé</span>
+        <span class="m7-legend-item"><span class="m7-legend-swatch cell-isolated"></span> Patient en isolement</span>
+        <span class="m7-legend-item"><span class="m7-legend-swatch cell-blocked_iso"></span> Lit condamné (voisin isolé)</span>
+        <span class="m7-legend-item"><span class="m7-legend-swatch cell-cleaning"></span> Nettoyage / désinfection</span>
+        <span class="m7-legend-item"><span class="m7-legend-swatch cell-free"></span> Lit libre</span>
+        <span class="m7-legend-item"><span class="m7-legend-swatch cell-closed"></span> Lit fermé / maintenance</span>
+    </div>
+
     <div class="m7-table-wrap">
-        <table class="m7-table">
-            <thead><tr><th>Patient</th><th>Lit attribué</th><th>Jour d'admission</th><th>Attente avant admission</th></tr></thead>
-            <tbody>
-            {% for patient_id, bed_id in result.solution.affectations.items() %}
+        <table class="m7-table m7-gantt-table">
+            <thead>
                 <tr>
-                    <td>{{ patient_id }}</td>
-                    <td>{{ bed_id }}</td>
-                    <td>{{ result.solution.dates_admission[patient_id] }}</td>
-                    <td>{{ result.solution.jours_attente[patient_id] }} jour(s)</td>
+                    <th>Lit · Chambre · Service</th>
+                    {% for d in range(1, horizon + 1) %}
+                    <th>Jour {{ d }}</th>
+                    {% endfor %}
+                </tr>
+            </thead>
+            <tbody>
+                {% for row in result.solution.planning_lits %}
+                <tr>
+                    <td>
+                        <strong>{{ row.lit_id }}</strong>
+                        <span style="font-size:.78rem; color:#475569;">(Ch. {{ row.chambre }} · {{ row.hopital }})</span>
+                        <div style="font-size:.78rem; color:#0369a1; font-weight:600;">
+                            {{ row.service|capitalize }} · Soins niv. {{ row.niveau_soins|int }}
+                            {% if row.isolement %} · <span style="color:#86198f;">Isolement OK</span>{% endif %}
+                        </div>
+                        {% if row.equipements %}
+                        <div style="font-size:.73rem; color:#64748b;">Équip.: {{ row.equipements|join(', ') }}</div>
+                        {% endif %}
+                    </td>
+                    {% for cell in row.jours %}
+                    <td>
+                        <span class="m7-day-pill cell-{{ cell.etat }}" title="{{ cell.detail }}">
+                            {{ cell.label }}
+                        </span>
+                    </td>
+                    {% endfor %}
+                </tr>
+                {% endfor %}
+            </tbody>
+        </table>
+    </div>
+</section>
+{% endif %}
+
+<!-- 2.3 TABLEAU DES ADMISSIONS & LISTE D'ATTENTE EXPLICABLE -->
+<section class="m7-panel">
+    <h2>2.3 Détail des admissions et de la liste d'attente</h2>
+    {% if result.solution.details_admissions %}
+    <div class="m7-table-wrap">
+        <table class="m7-table" id="admissions-table">
+            <thead>
+                <tr>
+                    <th>Patient</th>
+                    <th>Service</th>
+                    <th>Urgence</th>
+                    <th>Lit attribué</th>
+                    <th>Chambre / Hôpital</th>
+                    <th>Arrivée</th>
+                    <th>Jour d'admission</th>
+                    <th>Sortie prévue</th>
+                    <th>Attente</th>
+                    <th>Coût</th>
+                </tr>
+            </thead>
+            <tbody>
+            {% for adm in result.solution.details_admissions %}
+                <tr>
+                    <td>
+                        <strong>{{ adm.patient_id }}</strong>
+                        {% if adm.isolement %}<span class="m7-badge m7-badge-iso">Isolement</span>{% endif %}
+                    </td>
+                    <td>{{ adm.service|capitalize }}</td>
+                    <td>
+                        <span class="m7-badge {% if adm.urgence >= 8 %}m7-badge-urg-high{% elif adm.urgence >= 4 %}m7-badge-urg-med{% else %}m7-badge-urg-low{% endif %}">
+                            Priorité {{ adm.urgence|int }}
+                        </span>
+                    </td>
+                    <td><strong>{{ adm.lit_id }}</strong></td>
+                    <td>Ch. {{ adm.chambre }} ({{ adm.hopital }})</td>
+                    <td>Jour {{ adm.jour_arrivee }}</td>
+                    <td><strong>Jour {{ adm.jour_admission }}</strong></td>
+                    <td>Jour {{ adm.jour_sortie }} ({{ adm.duree_sejour }} j)</td>
+                    <td>{{ adm.jours_attente }} jour(s)</td>
+                    <td>{{ "%.2f"|format(adm.cout) }}</td>
                 </tr>
             {% endfor %}
             </tbody>
@@ -68,58 +251,185 @@
     {% else %}
     <p class="m7-empty">Aucune admission possible sur l'horizon sélectionné.</p>
     {% endif %}
-    <h3>Patients en attente</h3>
-    {% if result.solution.liste_attente %}
-        <p>{{ result.solution.liste_attente|join(", ") }}</p>
+
+    <h3>Patients en attente & diagnostic explicatif</h3>
+    {% if result.solution.details_attente %}
+        <p style="font-size:.86rem; margin-bottom:.4rem;">
+            Liste d'attente brute : <strong>{{ result.solution.liste_attente|join(", ") }}</strong>
+        </p>
+        <div class="m7-wait-cards">
+            {% for w in result.solution.details_attente %}
+            <div class="m7-wait-card">
+                <div class="m7-wait-card-head">
+                    <strong>Patient {{ w.patient_id }} ({{ w.service|capitalize }})</strong>
+                    <span class="m7-badge {% if w.urgence >= 8 %}m7-badge-urg-high{% elif w.urgence >= 4 %}m7-badge-urg-med{% else %}m7-badge-urg-low{% endif %}">
+                        Urgence {{ w.urgence|int }}
+                    </span>
+                </div>
+                <div style="font-size:.8rem; color:#9a3412; margin-bottom:.3rem;">
+                    Arrivée J{{ w.jour_arrivee }} · Séjour {{ w.duree_sejour }} j · Attente max tolérée : {{ w.attente_max }} j
+                    {% if w.isolement %} · Isolement requis{% endif %}
+                </div>
+                <div class="m7-wait-reason">
+                    <strong>Motif du non-placement :</strong> {{ w.raison }}
+                </div>
+            </div>
+            {% endfor %}
+        </div>
     {% else %}
-        <p class="m7-empty">Aucun patient en attente.</p>
+        <p class="m7-empty">Aucun patient en attente : tous les patients ont reçu un lit compatible.</p>
     {% endif %}
 </section>
 
+<!-- 2.4 OCCUPATION PRÉVISIONNELLE PAR SERVICE ET PAR JOUR + LIEN M8 -->
 <section class="m7-panel">
-    <h2>2.3 Occupation prévisionnelle par service et par jour</h2>
+    <h2>2.4 Occupation prévisionnelle par service et par jour (et transmission au module M8)</h2>
     {% if result.solution.occupation_par_service_jour %}
     <div class="m7-table-wrap">
         <table class="m7-table">
-            <thead><tr><th>Service / jour</th><th>Patients présents</th><th>Lits libres</th><th>Taux d'occupation</th></tr></thead>
+            <thead>
+                <tr>
+                    <th>Service / Jour</th>
+                    <th>Lits occupés</th>
+                    <th>Lits bloqués (Isolement)</th>
+                    <th>Lits réellement libres</th>
+                    <th>Taux d'occupation</th>
+                </tr>
+            </thead>
             <tbody>
             {% for key, occupied in result.solution.occupation_par_service_jour.items() %}
+                {% set pct = (result.solution.taux_occupation[key] * 100)|round|int %}
+                {% set blocked = result.solution.lits_bloques_isolement_par_service_jour.get(key, 0) %}
                 <tr>
-                    <td>{{ key }}</td>
+                    <td><strong>{{ key.replace('|', ' — Jour ') }}</strong></td>
                     <td>{{ occupied }}</td>
-                    <td>{{ result.solution.lits_libres_par_service_jour[key] }}</td>
-                    <td>{{ "%.0f"|format(result.solution.taux_occupation[key] * 100) }} %</td>
+                    <td>{% if blocked > 0 %}<span class="m7-badge m7-badge-iso">{{ blocked }} lit(s) condamné(s)</span>{% else %}0{% endif %}</td>
+                    <td><strong>{{ result.solution.lits_libres_par_service_jour[key] }}</strong></td>
+                    <td>
+                        <div class="m7-progress-wrap">
+                            <div class="m7-progress-bar">
+                                <div class="m7-progress-fill {% if pct >= 85 %}high{% elif pct >= 50 %}med{% else %}low{% endif %}"
+                                     style="width: {{ pct }}%;"></div>
+                            </div>
+                            <strong>{{ pct }} %</strong>
+                        </div>
+                    </td>
                 </tr>
             {% endfor %}
             </tbody>
         </table>
     </div>
+    {% if result.solution.journees_hospitalisation_par_service %}
+    <div style="margin-top:.85rem; padding:.75rem 1rem; background:#f0f9ff; border:1px solid #bae6fd; border-radius:8px; font-size:.86rem; color:#0c4a6e;">
+        <strong>Données transmises au Module M8 (Achats de médicaments) :</strong>
+        Cumul de journées-patients hospitalisés sur l'horizon :
+        {% for srv, tot in result.solution.journees_hospitalisation_par_service.items() %}
+            <span style="margin-left:.6rem;">• <strong>{{ srv|capitalize }}</strong> : {{ tot }} journée(s)-patient</span>
+        {% endfor %}
+    </div>
+    {% endif %}
     {% else %}
     <p class="m7-empty">Aucune donnée d'occupation disponible.</p>
     {% endif %}
 </section>
 
+<!-- 2.5 COMPARAISONS SCIENTIFIQUES (MÉTHODE HONGROISE & FERMETURES) -->
 <section class="m7-panel">
-    <h2>2.4 Comparaisons et analyse</h2>
-    {% if result.solution.comparaison_scipy %}
-        <h3>Comparaison avec la méthode hongroise (cas simplifié)</h3>
-        <p>Coût : {{ "%.2f"|format(result.solution.comparaison_scipy.objectif) }} ·
-            patients en attente : {{ result.solution.comparaison_scipy.liste_attente|length }}.</p>
-    {% else %}
-        <p class="m7-hint">La comparaison hongroise n'est disponible que pour un scénario statique d'un jour.</p>
-    {% endif %}
-    {% if result.comparaison_scenario %}
-        <h3>Impact des fermetures temporaires</h3>
-        <p>Sans fermeture : {{ result.comparaison_scenario.patients_admis_avant }} admis,
-            {{ result.comparaison_scenario.attente_avant }} en attente,
-            coût {{ "%.2f"|format(result.comparaison_scenario.cout_avant) }}.</p>
-        <p>Avec fermeture : {{ result.comparaison_scenario.patients_admis_apres }} admis,
-            {{ result.comparaison_scenario.attente_apres }} en attente,
-            coût {{ "%.2f"|format(result.comparaison_scenario.cout_apres) }}.</p>
-    {% else %}
-        <p class="m7-hint">Aucune fermeture temporaire n'a été appliquée à ce scénario.</p>
-    {% endif %}
+    <h2>2.5 Comparaisons et analyse de scénarios</h2>
+    <div class="m7-compare-grid">
+        <div class="m7-compare-box">
+            <h3>Comparaison avec la méthode hongroise (SciPy)</h3>
+            {% if result.solution.comparaison_scipy %}
+                <p><strong>Cas statique 1 jour exact :</strong></p>
+                <p style="margin-top:.35rem;">
+                    • <strong>Algorithme Hongrois (<code>linear_sum_assignment</code>)</strong> :
+                    {{ result.solution.comparaison_scipy.affectations|length }} patient(s) admis ·
+                    {{ result.solution.comparaison_scipy.liste_attente|length }} en attente ·
+                    Coût : <strong>{{ "%.2f"|format(result.solution.comparaison_scipy.objectif) }}</strong>.
+                </p>
+                <p style="margin-top:.25rem;">
+                    • <strong>PLNE Gurobi (M7)</strong> :
+                    {{ result.solution.patients_affectes }} patient(s) admis ·
+                    {{ result.solution.liste_attente|length }} en attente ·
+                    Coût : <strong>{{ "%.2f"|format(result.objectif or 0) }}</strong>.
+                </p>
+            {% elif result.solution.comparaison_scipy_j1 %}
+                <p class="m7-hint" style="margin-bottom:.4rem;">La comparaison hongroise stricte s'applique au cas statique d'un jour. Voici l'apport du modèle multi-jours Gurobi face à une affectation hongroise statique au Jour 1 :</p>
+                <p>
+                    • <strong>Méthode Hongroise statique (1-à-1 sans attente multi-jours)</strong> :
+                    <strong>{{ result.solution.comparaison_scipy_j1.patients_admis }}</strong> patient(s) admis immédiatement,
+                    <strong>{{ result.solution.comparaison_scipy_j1.liste_attente|length }}</strong> en attente (Coût : {{ "%.2f"|format(result.solution.comparaison_scipy_j1.objectif) }}).
+                </p>
+                <p style="margin-top:.25rem;">
+                    • <strong>Modèle dynamique Gurobi (sur {{ horizon }} jours avec rotation des lits)</strong> :
+                    <strong>{{ result.solution.patients_affectes }}</strong> patient(s) admis au total,
+                    <strong>{{ result.solution.liste_attente|length }}</strong> en attente (Coût : {{ "%.2f"|format(result.objectif or 0) }}).
+                </p>
+            {% else %}
+                <p class="m7-hint">La comparaison hongroise n'est disponible que pour un scénario statique d'un jour.</p>
+            {% endif %}
+        </div>
+
+        <div class="m7-compare-box">
+            <h3>Impact des fermetures temporaires / maintenance</h3>
+            {% if result.comparaison_scenario %}
+                <p>
+                    • <strong>Sans fermeture (tous lits ouverts)</strong> :
+                    <strong>{{ result.comparaison_scenario.patients_admis_avant }}</strong> admis,
+                    <strong>{{ result.comparaison_scenario.attente_avant }}</strong> en attente,
+                    coût <strong>{{ "%.2f"|format(result.comparaison_scenario.cout_avant) }}</strong>.
+                </p>
+                <p style="margin-top:.35rem;">
+                    • <strong>Avec fermeture / maintenance appliquée</strong> :
+                    <strong>{{ result.comparaison_scenario.patients_admis_apres }}</strong> admis,
+                    <strong>{{ result.comparaison_scenario.attente_apres }}</strong> en attente,
+                    coût <strong>{{ "%.2f"|format(result.comparaison_scenario.cout_apres) }}</strong>.
+                </p>
+            {% else %}
+                <p class="m7-hint">Aucune fermeture temporaire n'a été appliquée à ce scénario. Vous pouvez tester le scénario « 3. Isolement & Maintenance » pour observer l'impact d'une fermeture.</p>
+            {% endif %}
+        </div>
+    </div>
 </section>
 
-<a class="m7-button" href="{{ url_for('m7.page_m7') }}">Retour à la saisie · Page 1</a>
+<div style="display:flex; gap:.75rem; flex-wrap:wrap; margin-top:1rem;">
+    <form method="post" action="{{ url_for('m7.page_m7') }}" style="display:inline;">
+        <input type="hidden" name="action" value="edit">
+        <input type="hidden" name="scenario_state_json" value="{{ scenario_state_json }}">
+        <button type="submit" class="m7-button">Retour à la saisie (conserver mes données) · Page 1</button>
+    </form>
+    <a class="m7-button-secondary" href="{{ url_for('m7.page_m7') }}">Réinitialiser avec le scénario par défaut</a>
+</div>
+{% endblock %}
+
+{% block extra_js %}
+<script>
+    const RESULT_DATA = {{ result_json | safe }};
+    document.getElementById("export-csv-btn")?.addEventListener("click", () => {
+        const rows = [
+            ["Type", "Patient", "Service", "Urgence", "Lit", "Chambre", "Hopital", "Jour_Arrivee", "Jour_Admission", "Jour_Sortie", "Jours_Attente", "Cout_ou_Motif"]
+        ];
+        const sol = RESULT_DATA.solution || {};
+        for (const adm of (sol.details_admissions || [])) {
+            rows.push([
+                "ADMIS", adm.patient_id, adm.service, adm.urgence, adm.lit_id, adm.chambre, adm.hopital,
+                adm.jour_arrivee, adm.jour_admission, adm.jour_sortie, adm.jours_attente, adm.cout
+            ]);
+        }
+        for (const w of (sol.details_attente || [])) {
+            rows.push([
+                "EN_ATTENTE", w.patient_id, w.service, w.urgence, "", "", "",
+                w.jour_arrivee, "", "", "", `"${(w.raison || "").replace(/"/g, '""')}"`
+            ]);
+        }
+        const csvContent = "\uFEFF" + rows.map((r) => r.join(";")).join("\n");
+        const blob = new Blob([csvContent], { type: "text/csv;charset=utf-8;" });
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement("a");
+        a.href = url;
+        a.download = "resultats_affectation_lits_m7.csv";
+        a.click();
+        URL.revokeObjectURL(url);
+    });
+</script>
 {% endblock %}

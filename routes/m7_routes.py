@@ -1,99 +1,527 @@
 """Routes Flask — M7 : affectation dynamique des patients aux lits."""
 
+import copy
 import csv
 import json
 from io import StringIO
 from json import JSONDecodeError
 
-from flask import Blueprint, render_template, request
+from flask import Blueprint, Response, render_template, request
 
 from modules.m7_lits import solve
 
 bp = Blueprint("m7", __name__, url_prefix="/m7")
 
-EXAMPLE_DATA = {
-    "patients": [
-        {
-            "id": "P001",
-            "service": "cardiologie",
-            "urgency": 5,
-            "gender": "F",
-            "isolation_required": False,
-            "stay_duration": 3,
-            "arrival_day": 1,
-            "max_wait": 2,
-            "care_level": 2,
-            "daily_care_hours": 2,
-            "required_equipment": [],
+SCENARIO_PRESETS = {
+    "normal": {
+        "key": "normal",
+        "title": "1. Journée normale",
+        "badge": "Routine",
+        "description": "3 patients, 3 lits compatibles en Cardiologie et Pneumologie sur 5 jours.",
+        "horizon": 5,
+        "non_mixite_chambres": False,
+        "fermetures_lits": {},
+        "data": {
+            "patients": [
+                {
+                    "id": "P001",
+                    "service": "cardiologie",
+                    "urgency": 5,
+                    "gender": "F",
+                    "isolation_required": False,
+                    "stay_duration": 3,
+                    "arrival_day": 1,
+                    "max_wait": 2,
+                    "care_level": 2,
+                    "daily_care_hours": 2,
+                    "required_equipment": [],
+                },
+                {
+                    "id": "P002",
+                    "service": "cardiologie",
+                    "urgency": 2,
+                    "gender": "M",
+                    "isolation_required": False,
+                    "stay_duration": 2,
+                    "arrival_day": 1,
+                    "max_wait": 1,
+                    "care_level": 1,
+                    "daily_care_hours": 1,
+                    "required_equipment": [],
+                },
+                {
+                    "id": "P003",
+                    "service": "pneumologie",
+                    "urgency": 4,
+                    "gender": "F",
+                    "isolation_required": True,
+                    "stay_duration": 2,
+                    "arrival_day": 2,
+                    "max_wait": 1,
+                    "care_level": 3,
+                    "daily_care_hours": 3,
+                    "required_equipment": ["monitor"],
+                },
+            ],
+            "lits": [
+                {
+                    "id": "L001",
+                    "hospital_id": "H001",
+                    "service": "cardiologie",
+                    "room_id": "R001",
+                    "isolation": False,
+                    "equipment": [],
+                    "care_level": 2,
+                    "available": True,
+                    "occupied": False,
+                    "unavailable_days": "",
+                    "cleaning_days": 0,
+                    "assignment_cost": 10,
+                },
+                {
+                    "id": "L002",
+                    "hospital_id": "H001",
+                    "service": "cardiologie",
+                    "room_id": "R002",
+                    "isolation": False,
+                    "equipment": [],
+                    "care_level": 2,
+                    "available": True,
+                    "occupied": False,
+                    "unavailable_days": "",
+                    "cleaning_days": 0,
+                    "assignment_cost": 8,
+                },
+                {
+                    "id": "L003",
+                    "hospital_id": "H002",
+                    "service": "pneumologie",
+                    "room_id": "R003",
+                    "isolation": True,
+                    "equipment": ["monitor"],
+                    "care_level": 3,
+                    "available": True,
+                    "occupied": False,
+                    "unavailable_days": "",
+                    "cleaning_days": 0,
+                    "assignment_cost": 7,
+                },
+            ],
+            "capacite_chambres": {"R001": 1, "R002": 1, "R003": 1},
+            "capacite_soins": {
+                "cardiologie": {"1": 8, "2": 8, "3": 8, "4": 8, "5": 8},
+                "pneumologie": {"1": 6, "2": 6, "3": 6, "4": 6, "5": 6},
+            },
+            "capacite_equipements": {},
         },
-        {
-            "id": "P002",
-            "service": "cardiologie",
-            "urgency": 2,
-            "gender": "M",
-            "isolation_required": False,
-            "stay_duration": 2,
-            "arrival_day": 1,
-            "max_wait": 1,
-            "care_level": 1,
-            "daily_care_hours": 1,
-            "required_equipment": [],
+    },
+    "saturation": {
+        "key": "saturation",
+        "title": "2. Afflux d'urgences (Plan Blanc)",
+        "badge": "Crise / Saturation",
+        "description": "5 patients en Cardiologie (dont 3 urgences vitales) pour seulement 2 lits : arbitrage automatique par gravité.",
+        "horizon": 5,
+        "non_mixite_chambres": False,
+        "fermetures_lits": {},
+        "data": {
+            "patients": [
+                {
+                    "id": "URG-01",
+                    "service": "cardiologie",
+                    "urgency": 10,
+                    "gender": "M",
+                    "isolation_required": False,
+                    "stay_duration": 2,
+                    "arrival_day": 1,
+                    "max_wait": 0,
+                    "care_level": 3,
+                    "daily_care_hours": 4,
+                    "required_equipment": ["monitor", "respirator"],
+                },
+                {
+                    "id": "URG-02",
+                    "service": "cardiologie",
+                    "urgency": 9,
+                    "gender": "F",
+                    "isolation_required": False,
+                    "stay_duration": 2,
+                    "arrival_day": 1,
+                    "max_wait": 1,
+                    "care_level": 2,
+                    "daily_care_hours": 3,
+                    "required_equipment": ["monitor"],
+                },
+                {
+                    "id": "URG-03",
+                    "service": "cardiologie",
+                    "urgency": 8,
+                    "gender": "M",
+                    "isolation_required": False,
+                    "stay_duration": 2,
+                    "arrival_day": 2,
+                    "max_wait": 1,
+                    "care_level": 2,
+                    "daily_care_hours": 3,
+                    "required_equipment": ["monitor"],
+                },
+                {
+                    "id": "PROG-04",
+                    "service": "cardiologie",
+                    "urgency": 2,
+                    "gender": "F",
+                    "isolation_required": False,
+                    "stay_duration": 2,
+                    "arrival_day": 1,
+                    "max_wait": 3,
+                    "care_level": 1,
+                    "daily_care_hours": 1,
+                    "required_equipment": [],
+                },
+                {
+                    "id": "PROG-05",
+                    "service": "cardiologie",
+                    "urgency": 1,
+                    "gender": "M",
+                    "isolation_required": False,
+                    "stay_duration": 3,
+                    "arrival_day": 1,
+                    "max_wait": 1,
+                    "care_level": 2,
+                    "daily_care_hours": 2,
+                    "required_equipment": ["monitor"],
+                },
+            ],
+            "lits": [
+                {
+                    "id": "L001",
+                    "hospital_id": "H001",
+                    "service": "cardiologie",
+                    "room_id": "R001",
+                    "isolation": False,
+                    "equipment": ["monitor", "respirator"],
+                    "care_level": 3,
+                    "available": True,
+                    "occupied": False,
+                    "unavailable_days": "",
+                    "cleaning_days": 0,
+                    "assignment_cost": 12,
+                },
+                {
+                    "id": "L002",
+                    "hospital_id": "H001",
+                    "service": "cardiologie",
+                    "room_id": "R002",
+                    "isolation": False,
+                    "equipment": ["monitor"],
+                    "care_level": 2,
+                    "available": True,
+                    "occupied": False,
+                    "unavailable_days": "",
+                    "cleaning_days": 0,
+                    "assignment_cost": 8,
+                },
+            ],
+            "capacite_chambres": {"R001": 1, "R002": 1},
+            "capacite_soins": {
+                "cardiologie": {"1": 10, "2": 10, "3": 10, "4": 10, "5": 10},
+            },
+            "capacite_equipements": {
+                "respirator": {"1": 1, "2": 1, "3": 1, "4": 1, "5": 1},
+            },
         },
-        {
-            "id": "P003",
-            "service": "pneumologie",
-            "urgency": 4,
-            "gender": "F",
-            "isolation_required": True,
-            "stay_duration": 2,
-            "arrival_day": 2,
-            "max_wait": 1,
-            "care_level": 3,
-            "daily_care_hours": 3,
-            "required_equipment": ["monitor"],
+    },
+    "isolement": {
+        "key": "isolement",
+        "title": "3. Isolement & Maintenance de lit",
+        "badge": "Infectiologie",
+        "description": "Chambre double privatisée par un patient contagieux + lit L-INF3 fermé pour maintenance les jours 1 et 2.",
+        "horizon": 5,
+        "non_mixite_chambres": True,
+        "fermetures_lits": {"L-INF3": [1, 2]},
+        "data": {
+            "patients": [
+                {
+                    "id": "ISO-01",
+                    "service": "infectiologie",
+                    "urgency": 9,
+                    "gender": "F",
+                    "isolation_required": True,
+                    "stay_duration": 2,
+                    "arrival_day": 1,
+                    "max_wait": 0,
+                    "care_level": 3,
+                    "daily_care_hours": 4,
+                    "required_equipment": ["monitor"],
+                },
+                {
+                    "id": "PAT-02",
+                    "service": "infectiologie",
+                    "urgency": 5,
+                    "gender": "F",
+                    "isolation_required": False,
+                    "stay_duration": 2,
+                    "arrival_day": 1,
+                    "max_wait": 2,
+                    "care_level": 2,
+                    "daily_care_hours": 2,
+                    "required_equipment": [],
+                },
+                {
+                    "id": "PAT-03",
+                    "service": "infectiologie",
+                    "urgency": 4,
+                    "gender": "F",
+                    "isolation_required": False,
+                    "stay_duration": 2,
+                    "arrival_day": 2,
+                    "max_wait": 2,
+                    "care_level": 2,
+                    "daily_care_hours": 2,
+                    "required_equipment": [],
+                },
+            ],
+            "lits": [
+                {
+                    "id": "L-INF1",
+                    "hospital_id": "H001",
+                    "service": "infectiologie",
+                    "room_id": "CH-DOUBLE-1",
+                    "isolation": True,
+                    "equipment": ["monitor"],
+                    "care_level": 3,
+                    "available": True,
+                    "occupied": False,
+                    "unavailable_days": "",
+                    "cleaning_days": 1,
+                    "assignment_cost": 10,
+                },
+                {
+                    "id": "L-INF2",
+                    "hospital_id": "H001",
+                    "service": "infectiologie",
+                    "room_id": "CH-DOUBLE-1",
+                    "isolation": False,
+                    "equipment": ["monitor"],
+                    "care_level": 2,
+                    "available": True,
+                    "occupied": False,
+                    "unavailable_days": "",
+                    "cleaning_days": 0,
+                    "assignment_cost": 8,
+                },
+                {
+                    "id": "L-INF3",
+                    "hospital_id": "H001",
+                    "service": "infectiologie",
+                    "room_id": "CH-ISO-2",
+                    "isolation": True,
+                    "equipment": ["monitor"],
+                    "care_level": 3,
+                    "available": True,
+                    "occupied": False,
+                    "unavailable_days": "1,2",
+                    "cleaning_days": 0,
+                    "assignment_cost": 12,
+                },
+            ],
+            "capacite_chambres": {"CH-DOUBLE-1": 2, "CH-ISO-2": 1},
+            "capacite_soins": {
+                "infectiologie": {"1": 10, "2": 10, "3": 10, "4": 10, "5": 10},
+            },
+            "capacite_equipements": {},
         },
-    ],
-    "lits": [
-        {
-            "id": "L001",
-            "hospital_id": "H001",
-            "service": "cardiologie",
-            "room_id": "R001",
-            "isolation": False,
-            "equipment": [],
-            "care_level": 2,
-            "available": True,
-            "assignment_cost": 10,
+    },
+    "penurie": {
+        "key": "penurie",
+        "title": "4. Pénurie personnel (M6) & respirateurs",
+        "badge": "Réanimation",
+        "description": "3 lits libres en Réanimation, mais seulement 10h d'infirmiers/jour et 1 respirateur disponible aux jours 1-2.",
+        "horizon": 4,
+        "non_mixite_chambres": False,
+        "fermetures_lits": {},
+        "data": {
+            "patients": [
+                {
+                    "id": "REA-01",
+                    "service": "reanimation",
+                    "urgency": 9,
+                    "gender": "M",
+                    "isolation_required": False,
+                    "stay_duration": 2,
+                    "arrival_day": 1,
+                    "max_wait": 1,
+                    "care_level": 3,
+                    "daily_care_hours": 6,
+                    "required_equipment": ["respirator", "monitor"],
+                },
+                {
+                    "id": "REA-02",
+                    "service": "reanimation",
+                    "urgency": 7,
+                    "gender": "F",
+                    "isolation_required": False,
+                    "stay_duration": 2,
+                    "arrival_day": 1,
+                    "max_wait": 2,
+                    "care_level": 3,
+                    "daily_care_hours": 5,
+                    "required_equipment": ["respirator", "monitor"],
+                },
+                {
+                    "id": "REA-03",
+                    "service": "reanimation",
+                    "urgency": 6,
+                    "gender": "M",
+                    "isolation_required": False,
+                    "stay_duration": 2,
+                    "arrival_day": 1,
+                    "max_wait": 2,
+                    "care_level": 2,
+                    "daily_care_hours": 4,
+                    "required_equipment": ["monitor"],
+                },
+            ],
+            "lits": [
+                {
+                    "id": "L-REA1",
+                    "hospital_id": "H001",
+                    "service": "reanimation",
+                    "room_id": "R-REA1",
+                    "isolation": True,
+                    "equipment": ["respirator", "monitor"],
+                    "care_level": 3,
+                    "available": True,
+                    "occupied": False,
+                    "unavailable_days": "",
+                    "cleaning_days": 0,
+                    "assignment_cost": 20,
+                },
+                {
+                    "id": "L-REA2",
+                    "hospital_id": "H001",
+                    "service": "reanimation",
+                    "room_id": "R-REA2",
+                    "isolation": True,
+                    "equipment": ["respirator", "monitor"],
+                    "care_level": 3,
+                    "available": True,
+                    "occupied": False,
+                    "unavailable_days": "",
+                    "cleaning_days": 0,
+                    "assignment_cost": 18,
+                },
+                {
+                    "id": "L-REA3",
+                    "hospital_id": "H001",
+                    "service": "reanimation",
+                    "room_id": "R-REA3",
+                    "isolation": False,
+                    "equipment": ["respirator", "monitor"],
+                    "care_level": 3,
+                    "available": True,
+                    "occupied": False,
+                    "unavailable_days": "",
+                    "cleaning_days": 0,
+                    "assignment_cost": 15,
+                },
+            ],
+            "capacite_chambres": {"R-REA1": 1, "R-REA2": 1, "R-REA3": 1},
+            "capacite_soins": {
+                "reanimation": {"1": 10, "2": 10, "3": 14, "4": 14},
+            },
+            "capacite_equipements": {
+                "respirator": {"1": 1, "2": 1, "3": 2, "4": 2},
+            },
         },
-        {
-            "id": "L002",
-            "hospital_id": "H001",
-            "service": "cardiologie",
-            "room_id": "R002",
-            "isolation": False,
-            "equipment": [],
-            "care_level": 2,
-            "available": True,
-            "assignment_cost": 8,
+    },
+    "hongrois": {
+        "key": "hongrois",
+        "title": "5. Comparaison Méthode Hongroise (1 jour)",
+        "badge": "Benchmark SciPy",
+        "description": "Affectation statique sur 1 jour en Chirurgie permettant de comparer directement Gurobi (PLNE) et l'algorithme Hongrois (SciPy).",
+        "horizon": 1,
+        "non_mixite_chambres": False,
+        "fermetures_lits": {},
+        "data": {
+            "patients": [
+                {
+                    "id": "CHIR-01",
+                    "service": "chirurgie",
+                    "urgency": 8,
+                    "gender": "F",
+                    "isolation_required": False,
+                    "stay_duration": 1,
+                    "arrival_day": 1,
+                    "max_wait": 0,
+                    "care_level": 2,
+                    "daily_care_hours": 3,
+                    "required_equipment": ["monitor"],
+                },
+                {
+                    "id": "CHIR-02",
+                    "service": "chirurgie",
+                    "urgency": 6,
+                    "gender": "M",
+                    "isolation_required": False,
+                    "stay_duration": 1,
+                    "arrival_day": 1,
+                    "max_wait": 0,
+                    "care_level": 1,
+                    "daily_care_hours": 2,
+                    "required_equipment": [],
+                },
+                {
+                    "id": "CHIR-03",
+                    "service": "chirurgie",
+                    "urgency": 3,
+                    "gender": "F",
+                    "isolation_required": False,
+                    "stay_duration": 1,
+                    "arrival_day": 1,
+                    "max_wait": 0,
+                    "care_level": 1,
+                    "daily_care_hours": 2,
+                    "required_equipment": [],
+                },
+            ],
+            "lits": [
+                {
+                    "id": "L-CH1",
+                    "hospital_id": "H001",
+                    "service": "chirurgie",
+                    "room_id": "R-CH1",
+                    "isolation": False,
+                    "equipment": ["monitor"],
+                    "care_level": 2,
+                    "available": True,
+                    "occupied": False,
+                    "unavailable_days": "",
+                    "cleaning_days": 0,
+                    "assignment_cost": 12,
+                },
+                {
+                    "id": "L-CH2",
+                    "hospital_id": "H001",
+                    "service": "chirurgie",
+                    "room_id": "R-CH2",
+                    "isolation": False,
+                    "equipment": [],
+                    "care_level": 2,
+                    "available": True,
+                    "occupied": False,
+                    "unavailable_days": "",
+                    "cleaning_days": 0,
+                    "assignment_cost": 5,
+                },
+            ],
+            "capacite_chambres": {"R-CH1": 1, "R-CH2": 1},
+            "capacite_soins": {},
+            "capacite_equipements": {},
         },
-        {
-            "id": "L003",
-            "hospital_id": "H002",
-            "service": "pneumologie",
-            "room_id": "R003",
-            "isolation": True,
-            "equipment": ["monitor"],
-            "care_level": 3,
-            "available": True,
-            "assignment_cost": 7,
-        },
-    ],
-    "capacite_chambres": {"R001": 1, "R002": 1, "R003": 1},
-    "capacite_soins": {
-        "cardiologie": {"1": 8, "2": 8, "3": 8, "4": 8, "5": 8},
-        "pneumologie": {"1": 6, "2": 6, "3": 6, "4": 6, "5": 6},
     },
 }
+
+EXAMPLE_DATA = SCENARIO_PRESETS["normal"]["data"]
 
 PATIENT_COLUMNS = (
     "id",
@@ -125,7 +553,7 @@ BED_COLUMNS = (
 
 def _parse_bool(value: str, field: str) -> bool:
     """Convertit une valeur CSV ou formulaire en booléen."""
-    normalized = value.strip().lower()
+    normalized = str(value or "").strip().lower()
     if normalized in {"true", "1", "oui", "yes"}:
         return True
     if normalized in {"false", "0", "non", "no", ""}:
@@ -162,7 +590,8 @@ def _read_simple_rows(prefix: str, columns: tuple) -> list[dict]:
         item = {column: value.strip() for column, value in zip(columns, row)}
         rows.append(item)
     if not rows:
-        raise ValueError(f"Ajoutez au moins un élément dans le tableau « {prefix} ».")
+        label = "Patients" if prefix == "patient" else "Lits"
+        raise ValueError(f"Ajoutez au moins une ligne dans le tableau « {label} ».")
     return rows
 
 
@@ -170,6 +599,7 @@ def _simple_form_data() -> tuple[dict, dict, list, list]:
     """Construit les données depuis les tableaux Patients et Lits."""
     raw_patients = _read_simple_rows("patient", PATIENT_COLUMNS)
     raw_beds = _read_simple_rows("bed", BED_COLUMNS)
+    cleaning_list = request.form.getlist("bed_cleaning_days")
     patients = []
     for row in raw_patients:
         if not row["id"] or not row["service"]:
@@ -191,9 +621,14 @@ def _simple_form_data() -> tuple[dict, dict, list, list]:
             }
         )
     beds = []
-    for row in raw_beds:
+    for idx, row in enumerate(raw_beds):
         if not row["id"] or not row["service"]:
             raise ValueError("Chaque lit doit avoir un identifiant et un service.")
+        clean_val = (
+            int(cleaning_list[idx].strip() or 0)
+            if idx < len(cleaning_list) and cleaning_list[idx].strip()
+            else 0
+        )
         beds.append(
             {
                 **row,
@@ -204,7 +639,7 @@ def _simple_form_data() -> tuple[dict, dict, list, list]:
                 "occupied": _parse_bool(row["occupied"], "occupation du lit"),
                 "occupied_days": [],
                 "assignment_cost": float(row["cost"] or 0),
-                "cleaning_days": 0,
+                "cleaning_days": clean_val,
             }
         )
 
@@ -234,11 +669,81 @@ def _simple_form_data() -> tuple[dict, dict, list, list]:
         if days:
             closures.setdefault(bed_id, [])
             closures[bed_id] = sorted(set(closures[bed_id] + days))
+    non_mixite = _parse_bool(
+        request.form.get("non_mixite_chambres", "false"),
+        "non-mixité des chambres",
+    )
     params = {
         "horizon_jours": int(request.form.get("horizon_jours", "7")),
         "fermetures_lits": closures,
+        "non_mixite_chambres": non_mixite,
     }
     return data, params, patients, beds
+
+
+def _recover_form_state_on_error() -> tuple[list, list, str, str, str, str, bool]:
+    """Récupère les lignes déjà saisies par l'utilisateur pour ne jamais perdre son travail en cas d'erreur."""
+    p_cols = {c: request.form.getlist(f"patient_{c}") for c in PATIENT_COLUMNS}
+    b_cols = {c: request.form.getlist(f"bed_{c}") for c in BED_COLUMNS}
+    clean_cols = request.form.getlist("bed_cleaning_days")
+
+    recovered_patients = []
+    if p_cols["id"]:
+        for row in zip(*(p_cols[c] for c in PATIENT_COLUMNS)):
+            if not any(v.strip() for v in row):
+                continue
+            item = dict(zip(PATIENT_COLUMNS, row))
+            recovered_patients.append(
+                {
+                    "id": item["id"],
+                    "service": item["service"],
+                    "urgency": item["urgency"] or 1,
+                    "gender": item["gender"] or "mixte",
+                    "isolation_required": item["isolation"].lower() in {"true", "1", "oui"},
+                    "stay_duration": item["stay"] or 1,
+                    "arrival_day": item["arrival"] or 1,
+                    "max_wait": item["wait"] or 0,
+                    "care_level": item["care_level"] or 0,
+                    "daily_care_hours": item["care_hours"] or 0,
+                    "required_equipment": [x.strip() for x in item["equipment"].split(",") if x.strip()],
+                }
+            )
+
+    recovered_beds = []
+    if b_cols["id"]:
+        for idx, row in enumerate(zip(*(b_cols[c] for c in BED_COLUMNS))):
+            if not any(v.strip() for v in row):
+                continue
+            item = dict(zip(BED_COLUMNS, row))
+            clean_val = clean_cols[idx] if idx < len(clean_cols) else "0"
+            recovered_beds.append(
+                {
+                    "id": item["id"],
+                    "hospital_id": item["hospital_id"],
+                    "service": item["service"],
+                    "room_id": item["room_id"],
+                    "isolation": item["isolation"].lower() in {"true", "1", "oui"},
+                    "equipment": [x.strip() for x in item["equipment"].split(",") if x.strip()],
+                    "care_level": item["care_level"] or 0,
+                    "available": item["available"].lower() not in {"false", "0", "non"},
+                    "occupied": item["occupied"].lower() in {"true", "1", "oui"},
+                    "unavailable_days": item["unavailable_days"],
+                    "cleaning_days": clean_val or 0,
+                    "assignment_cost": item["cost"] or 0,
+                }
+            )
+
+    if not recovered_patients:
+        recovered_patients = copy.deepcopy(EXAMPLE_DATA["patients"])
+    if not recovered_beds:
+        recovered_beds = copy.deepcopy(EXAMPLE_DATA["lits"])
+
+    cap_chambres = request.form.get("capacite_chambres") or json.dumps(EXAMPLE_DATA["capacite_chambres"], ensure_ascii=False)
+    cap_soins = request.form.get("capacite_soins") or json.dumps(EXAMPLE_DATA["capacite_soins"], ensure_ascii=False, indent=2)
+    cap_eq = request.form.get("capacite_equipements") or json.dumps(EXAMPLE_DATA.get("capacite_equipements", {}), ensure_ascii=False, indent=2)
+    fermetures = request.form.get("fermetures_lits", "")
+    non_mixite = request.form.get("non_mixite_chambres", "false").lower() in {"true", "1", "oui"}
+    return recovered_patients, recovered_beds, cap_chambres, cap_soins, cap_eq, fermetures, non_mixite
 
 
 def _parse_closures(value: str) -> dict:
@@ -354,24 +859,93 @@ def _validate_json_data(data) -> dict:
 
 @bp.route("/", methods=["GET", "POST"])
 def page_m7():
-    """Affiche les deux modes de saisie du module M7."""
-    if request.method == "POST":
+    """Affiche les deux modes de saisie du module M7 avec scénarios pré-configurés."""
+    if request.method == "POST" and request.form.get("action") != "edit":
         return resultats_m7()
 
-    data = EXAMPLE_DATA
+    # Retour depuis la page de résultats avec conservation des données
+    if request.method == "POST" and request.form.get("action") == "edit":
+        payload_str = request.form.get("scenario_state_json", "")
+        if payload_str:
+            try:
+                state = json.loads(payload_str)
+                data = state.get("data", EXAMPLE_DATA)
+                horizon = state.get("horizon", 5)
+                fermetures_str = (
+                    json.dumps(state.get("fermetures_lits", {}), ensure_ascii=False)
+                    if state.get("fermetures_lits")
+                    else ""
+                )
+                return render_template(
+                    "m7_lits.html",
+                    patients=data.get("patients", EXAMPLE_DATA["patients"]),
+                    beds=data.get("lits", EXAMPLE_DATA["lits"]),
+                    data_json=json.dumps(data, ensure_ascii=False, indent=2),
+                    capacities_text=json.dumps(data.get("capacite_chambres", {}), ensure_ascii=False),
+                    staff_text=json.dumps(data.get("capacite_soins", {}), ensure_ascii=False, indent=2),
+                    equipment_text=json.dumps(
+                        data.get("capacite_equipements", {}), ensure_ascii=False, indent=2
+                    ),
+                    horizon=horizon,
+                    fermetures_text=fermetures_str,
+                    non_mixite=state.get("non_mixite_chambres", False),
+                    presets=SCENARIO_PRESETS,
+                    presets_json=json.dumps(SCENARIO_PRESETS, ensure_ascii=False),
+                    current_preset=state.get("preset", "custom"),
+                    error=None,
+                    active_tab="manual",
+                )
+            except (JSONDecodeError, TypeError):
+                pass
+
+    preset_key = request.args.get("scenario", "normal")
+    if preset_key not in SCENARIO_PRESETS:
+        preset_key = "normal"
+    preset = SCENARIO_PRESETS[preset_key]
+    data = preset["data"]
+    fermetures_str = (
+        json.dumps(preset["fermetures_lits"], ensure_ascii=False)
+        if preset.get("fermetures_lits")
+        else ""
+    )
+
     return render_template(
         "m7_lits.html",
         patients=data["patients"],
         beds=data["lits"],
         data_json=json.dumps(data, ensure_ascii=False, indent=2),
-        capacities_text=json.dumps(data["capacite_chambres"], ensure_ascii=False),
-        staff_text=json.dumps(data["capacite_soins"], ensure_ascii=False, indent=2),
+        capacities_text=json.dumps(data.get("capacite_chambres", {}), ensure_ascii=False),
+        staff_text=json.dumps(data.get("capacite_soins", {}), ensure_ascii=False, indent=2),
         equipment_text=json.dumps(
             data.get("capacite_equipements", {}), ensure_ascii=False, indent=2
         ),
-        horizon=5,
+        horizon=preset["horizon"],
+        fermetures_text=fermetures_str,
+        non_mixite=preset.get("non_mixite_chambres", False),
+        presets=SCENARIO_PRESETS,
+        presets_json=json.dumps(SCENARIO_PRESETS, ensure_ascii=False),
+        current_preset=preset_key,
         error=None,
         active_tab="manual",
+    )
+
+
+@bp.route("/exemple.csv")
+def telecharger_exemple_csv():
+    """Fournit un fichier CSV modèle prêt à télécharger pour les utilisateurs."""
+    csv_lines = [
+        "type,id,service,urgency,gender,isolation_required,stay_duration,arrival_day,max_wait,care_level,daily_care_hours,required_equipment,hospital_id,room_id,isolation,equipment,available,occupied,cleaning_days,assignment_cost",
+        "patient,P001,cardiologie,5,F,false,3,1,2,2,2,,,,,,,,,",
+        "patient,P002,cardiologie,2,M,false,2,1,1,1,1,,,,,,,,,",
+        "patient,P003,pneumologie,4,F,true,2,2,1,3,3,monitor,,,,,,,,",
+        "lit,L001,cardiologie,,,,,,,,,,H001,R001,false,,2,true,false,0,10",
+        "lit,L002,cardiologie,,,,,,,,,,H001,R002,false,,2,true,false,0,8",
+        "lit,L003,pneumologie,,,,,,,,,,H002,R003,true,monitor,3,true,false,0,7",
+    ]
+    return Response(
+        "\n".join(csv_lines) + "\n",
+        mimetype="text/csv; charset=utf-8",
+        headers={"Content-Disposition": "attachment; filename=modele_m7_patients_lits.csv"},
     )
 
 
@@ -405,6 +979,7 @@ def resultats_m7():
                     request.form.get("fermetures_lits", "")
                 ),
                 "capacite_soins": data.get("capacite_soins", {}),
+                "capacite_equipements": data.get("capacite_equipements", {}),
             }
         else:
             raise ValueError("Méthode d'entrée inconnue.")
@@ -416,7 +991,9 @@ def resultats_m7():
                 {
                     "horizon_jours": params["horizon_jours"],
                     "fermetures_lits": {},
-                    "capacite_soins": params.get("capacite_soins", {}),
+                    "capacite_soins": params.get("capacite_soins", data.get("capacite_soins", {})),
+                    "capacite_equipements": params.get("capacite_equipements", data.get("capacite_equipements", {})),
+                    "non_mixite_chambres": params.get("non_mixite_chambres", False),
                 },
             )
             if reference["statut"] == "optimal":
@@ -429,28 +1006,49 @@ def resultats_m7():
                     "cout_apres": result["objectif"],
                 }
     except (JSONDecodeError, UnicodeDecodeError, csv.Error, ValueError, TypeError, KeyError) as exc:
-        data = EXAMPLE_DATA
-        result = None
+        (
+            rec_patients,
+            rec_beds,
+            cap_chambres,
+            cap_soins,
+            cap_eq,
+            fermetures_str,
+            non_mixite,
+        ) = _recover_form_state_on_error()
         error = f"Impossible de résoudre les données : {exc}"
         return render_template(
             "m7_lits.html",
-            patients=data["patients"],
-            beds=data["lits"],
-            data_json=json.dumps(data, ensure_ascii=False, indent=2),
-            capacities_text=json.dumps(data["capacite_chambres"], ensure_ascii=False),
-            staff_text=json.dumps(data["capacite_soins"], ensure_ascii=False, indent=2),
-            equipment_text=json.dumps(
-                data.get("capacite_equipements", {}), ensure_ascii=False, indent=2
-            ),
+            patients=rec_patients,
+            beds=rec_beds,
+            data_json=json.dumps(EXAMPLE_DATA, ensure_ascii=False, indent=2),
+            capacities_text=cap_chambres,
+            staff_text=cap_soins,
+            equipment_text=cap_eq,
             horizon=request.form.get("horizon_jours", "5"),
+            fermetures_text=fermetures_str,
+            non_mixite=non_mixite,
+            presets=SCENARIO_PRESETS,
+            presets_json=json.dumps(SCENARIO_PRESETS, ensure_ascii=False),
+            current_preset="custom",
             error=error,
             active_tab=mode,
         )
+
+    scenario_state = {
+        "data": data,
+        "horizon": params["horizon_jours"],
+        "fermetures_lits": params.get("fermetures_lits", {}),
+        "non_mixite_chambres": params.get("non_mixite_chambres", False),
+        "preset": request.form.get("active_preset", "custom"),
+    }
 
     return render_template(
         "m7_resultats.html",
         result=result,
         mode=mode,
+        horizon=params["horizon_jours"],
         nb_patients=len(data["patients"]),
         nb_lits=len(data["lits"]),
+        scenario_state_json=json.dumps(scenario_state, ensure_ascii=False),
+        result_json=json.dumps(result, ensure_ascii=False, indent=2),
     )

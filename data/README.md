@@ -24,7 +24,9 @@ Le nombre de lits dans `hopitaux.csv` ne suffit pas pour planifier les admission
 
 La page M7 permet soit de saisir ces données dans les tableaux, soit d'importer un JSON contenant `patients` et `lits`, soit un CSV combiné avec une colonne `type` (`patient` ou `lit`). En JSON, les capacités optionnelles sont `capacite_chambres`, `capacite_soins` (service → jour → heures) et `capacite_equipements` (type d'équipement → jour → quantité).
 
-Le solveur maximise lexicographiquement la priorité d'admission (minimise les urgences laissées en attente), puis réduit l'attente pondérée par l'urgence, puis minimise les coûts. Il calcule l'occupation et les lits libres par service et par jour. La comparaison hongroise n'est affichée que pour l'instance simplifiée d'un seul jour.
+Le solveur maximise lexicographiquement la priorité d'admission (minimise les urgences laissées en attente), puis réduit l'attente pondérée par l'urgence, puis minimise les coûts. Il calcule l'occupation effective, les lits bloqués par isolement et les lits libres par service et par jour. Les chambres de capacité multiple ne mélangent pas les patients `M` et `F`; un isolement bloque les autres lits disponibles de la chambre. Chaque patient en attente reçoit un motif opérationnel.
+
+Les résultats affichent également une comparaison avec la méthode hongroise SciPy calculée sur une référence statique au jour 1. Cette référence n'applique pas les durées de séjour, fenêtres d'attente, règles de partage de chambre/isolement ni quotas journaliers de soins et d'équipements; ces différences sont indiquées à l'écran.
 
 Les données d'un lit ne doivent pas déclarer simultanément une occupation et une fermeture. Les règles médicales (service, niveau de soins, isolement, équipements et sexe lorsque défini) restent strictes. La compatibilité JSON peut restreindre une affectation, mais ne peut pas outrepasser ces règles.
 
