@@ -1,22 +1,254 @@
 {% extends "base.html" %}
 
-{% block title %}M7 — Affectation des patients aux lits{% endblock %}
+{% block title %}M7 — Saisie des données{% endblock %}
+
+{% block extra_css %}
+<style>
+    .m7-header { margin-bottom: 1.5rem; }
+    .m7-header p, .m7-hint { color: #64748b; margin-top: .35rem; }
+    .m7-panel { background: #fff; border: 1px solid #e2e8f0; border-radius: 12px; padding: 1.25rem; margin-bottom: 1rem; }
+    .m7-panel h2 { font-size: 1.1rem; margin-bottom: .65rem; }
+    .m7-panel h3 { margin: 1rem 0 .45rem; }
+    .m7-panel p { color: #64748b; font-size: .92rem; }
+    .m7-tabs { display: flex; flex-wrap: wrap; gap: .6rem; margin: 1rem 0; border-bottom: 1px solid #cbd5e1; }
+    .m7-tab { border: 1px solid #cbd5e1; border-bottom: 0; border-radius: 8px 8px 0 0; background: #f8fafc; padding: .75rem 1rem; color: #334155; font: inherit; font-weight: 700; cursor: pointer; }
+    .m7-tab[aria-selected="true"] { background: #0e7490; color: white; border-color: #0e7490; }
+    .m7-tab-panel[hidden] { display: none; }
+    .m7-section-head { display: flex; justify-content: space-between; align-items: center; gap: .75rem; margin-top: 1.1rem; }
+    .m7-table-wrap { overflow-x: auto; margin-top: .5rem; }
+    .m7-table { width: 100%; border-collapse: collapse; font-size: .88rem; }
+    .m7-table th, .m7-table td { padding: .5rem; text-align: left; border-bottom: 1px solid #e2e8f0; white-space: nowrap; }
+    .m7-table th { background: #f8fafc; }
+    .m7-table input, .m7-table select { width: 100%; min-width: 90px; padding: .45rem; border: 1px solid #cbd5e1; border-radius: 6px; font: inherit; }
+    .m7-editor { width: 100%; min-height: 100px; padding: .7rem; border: 1px solid #cbd5e1; border-radius: 8px; font: .88rem/1.5 ui-monospace, SFMono-Regular, Menlo, monospace; resize: vertical; }
+    .m7-label { display: block; font-weight: 650; margin: .9rem 0 .4rem; }
+    .m7-inline { display: flex; gap: .8rem; align-items: end; flex-wrap: wrap; }
+    .m7-inline label { flex: 1; min-width: 180px; }
+    .m7-button, .m7-add, .m7-remove { border: 0; border-radius: 7px; padding: .55rem .8rem; font: inherit; font-weight: 650; cursor: pointer; }
+    .m7-button { background: #0e7490; color: #fff; margin-top: 1rem; padding: .7rem 1rem; }
+    .m7-button:hover { background: #155e75; }
+    .m7-add { background: #e0f2fe; color: #075985; }
+    .m7-remove { background: #fee2e2; color: #991b1b; }
+    .m7-error { padding: .8rem 1rem; margin-bottom: 1rem; border-radius: 8px; background: #fef2f2; color: #b91c1c; border: 1px solid #fecaca; }
+    .m7-upload { padding: .85rem; background: #f8fafc; border-radius: 8px; }
+    .m7-upload input[type="file"] { display: block; margin-top: .75rem; }
+    @media (max-width: 760px) { .m7-section-head { align-items: flex-start; flex-direction: column; } }
+</style>
+{% endblock %}
 
 {% block content %}
-<h1>M7 — Affectation des patients aux lits</h1>
+<header class="m7-header">
+    <span class="module-badge">M7 · Optimisation / PLNE multi-périodes</span>
+    <h1>Affectation dynamique des patients aux lits</h1>
+    <p>Choisissez une méthode d’entrée. Après résolution, les résultats apparaîtront sur une page séparée.</p>
+</header>
 
-<section class="module-zone">
-    <h2>1. Entrées</h2>
-    <p>TODO (Responsable M7) : arrivée d'un patient, lits indisponibles, coûts et compatibilités.</p>
-</section>
+{% if error %}
+<div class="m7-error" role="alert"><strong>Erreur de saisie :</strong> {{ error }}</div>
+{% endif %}
 
-<section class="module-zone">
-    <h2>2. Résolution</h2>
-    <p>TODO (Responsable M7) : bouton Résoudre appelant <code>modules.m7_lits.solve</code>.</p>
-</section>
+<section class="m7-panel">
+    <h2>1. Choisir la méthode d’entrée</h2>
+    <div class="m7-tabs" role="tablist" aria-label="Méthode d'entrée des données">
+        <button class="m7-tab" id="tab-manual" type="button" role="tab"
+                aria-controls="panel-manual" aria-selected="{{ 'true' if active_tab == 'manual' else 'false' }}"
+                tabindex="{{ '0' if active_tab == 'manual' else '-1' }}">
+            1. Saisie manuelle
+        </button>
+        <button class="m7-tab" id="tab-upload" type="button" role="tab"
+                aria-controls="panel-upload" aria-selected="{{ 'true' if active_tab == 'upload' else 'false' }}"
+                tabindex="{{ '0' if active_tab == 'upload' else '-1' }}">
+            2. Import CSV / JSON
+        </button>
+    </div>
 
-<section class="module-zone">
-    <h2>3. Résultats</h2>
-    <p>TODO (Responsable M7) : tableau patient-lit, coût total, liste d'attente, taux d'occupation par service.</p>
+    <div class="m7-tab-panel" id="panel-manual" role="tabpanel" aria-labelledby="tab-manual"
+         {% if active_tab != "manual" %}hidden{% endif %}>
+        <h3>1.1 Renseigner les patients et les lits</h3>
+        <p>Modifiez les exemples ou ajoutez des lignes. Les équipements se séparent par des virgules.</p>
+        <form method="post" action="{{ url_for('m7.resultats_m7') }}">
+            <input type="hidden" name="mode" value="manual">
+            <div class="m7-section-head">
+                <h3>1.1.1 Patients</h3>
+                <button class="m7-add" type="button" data-add-row="patients-body">＋ Ajouter un patient</button>
+            </div>
+            <div class="m7-table-wrap">
+                <table class="m7-table">
+                    <thead><tr><th>ID</th><th>Service</th><th>Urgence</th><th>Sexe</th><th>Isolement</th><th>Séjour (jours)</th><th>Arrivée (jour)</th><th>Attente max.</th><th>Niveau de soins</th><th>Soins h/j</th><th>Équipements requis</th><th></th></tr></thead>
+                    <tbody id="patients-body">
+                    {% for patient in patients %}
+                    <tr>
+                        <td><input name="patient_id" value="{{ patient.id }}" required></td>
+                        <td><input name="patient_service" value="{{ patient.service|default(patient.service_requis, true) }}" required></td>
+                        <td><input name="patient_urgency" type="number" min="0.001" step="any" value="{{ patient.urgency|default(patient.urgence|default(1), true) }}"></td>
+                        <td><input name="patient_gender" value="{{ patient.gender|default(patient.sexe|default('mixte'), true) }}"></td>
+                        <td><select name="patient_isolation"><option value="false" {% if not patient.isolation_required|default(patient.isolement|default(false), true) %}selected{% endif %}>Non</option><option value="true" {% if patient.isolation_required|default(patient.isolement|default(false), true) %}selected{% endif %}>Oui</option></select></td>
+                        <td><input name="patient_stay" type="number" min="1" value="{{ patient.stay_duration|default(1, true) }}"></td>
+                        <td><input name="patient_arrival" type="number" min="1" value="{{ patient.arrival_day|default(1, true) }}"></td>
+                        <td><input name="patient_wait" type="number" min="0" value="{{ patient.max_wait|default(0, true) }}"></td>
+                        <td><input name="patient_care_level" type="number" min="0" step="any" value="{{ patient.care_level|default(0, true) }}"></td>
+                        <td><input name="patient_care_hours" type="number" min="0" step="any" value="{{ patient.daily_care_hours|default(0, true) }}"></td>
+                        <td><input name="patient_equipment" value="{{ patient.required_equipment|join(',') if patient.required_equipment is iterable and patient.required_equipment is not string else patient.required_equipment|default('', true) }}"></td>
+                        <td><button class="m7-remove" type="button" data-remove-row>Retirer</button></td>
+                    </tr>
+                    {% endfor %}
+                    </tbody>
+                </table>
+            </div>
+            <div class="m7-section-head">
+                <h3>1.1.2 Lits</h3>
+                <button class="m7-add" type="button" data-add-row="beds-body">＋ Ajouter un lit</button>
+            </div>
+            <div class="m7-table-wrap">
+                <table class="m7-table">
+                    <thead><tr><th>ID</th><th>Hôpital</th><th>Service</th><th>Chambre</th><th>Isolement</th><th>Équipements</th><th>Niveau soins max.</th><th>Disponible</th><th>Occupé</th><th>Jours indisponibles</th><th>Coût</th><th></th></tr></thead>
+                    <tbody id="beds-body">
+                    {% for bed in beds %}
+                    <tr>
+                        <td><input name="bed_id" value="{{ bed.id }}" required></td>
+                        <td><input name="bed_hospital_id" value="{{ bed.hospital_id|default('', true) }}"></td>
+                        <td><input name="bed_service" value="{{ bed.service }}" required></td>
+                        <td><input name="bed_room_id" value="{{ bed.room_id|default(bed.id, true) }}"></td>
+                        <td><select name="bed_isolation"><option value="false" {% if not bed.isolation|default(bed.isolement|default(false), true) %}selected{% endif %}>Non</option><option value="true" {% if bed.isolation|default(bed.isolement|default(false), true) %}selected{% endif %}>Oui</option></select></td>
+                        <td><input name="bed_equipment" value="{{ bed.equipment|join(',') if bed.equipment is iterable and bed.equipment is not string else bed.equipment|default('', true) }}"></td>
+                        <td><input name="bed_care_level" type="number" min="0" step="any" value="{{ bed.care_level|default(3, true) }}"></td>
+                        <td><select name="bed_available"><option value="true" {% if bed.available|default(true, true) %}selected{% endif %}>Oui</option><option value="false" {% if not bed.available|default(true, true) %}selected{% endif %}>Non</option></select></td>
+                        <td><select name="bed_occupied"><option value="false" {% if not bed.occupied|default(false, true) %}selected{% endif %}>Non</option><option value="true" {% if bed.occupied|default(false, true) %}selected{% endif %}>Oui</option></select></td>
+                        <td><input name="bed_unavailable_days" placeholder="2,3"></td>
+                        <td><input name="bed_cost" type="number" min="0" step="any" value="{{ bed.assignment_cost|default(0, true) }}"></td>
+                        <td><button class="m7-remove" type="button" data-remove-row>Retirer</button></td>
+                    </tr>
+                    {% endfor %}
+                    </tbody>
+                </table>
+            </div>
+            <h3>1.1.3 Paramètres du scénario</h3>
+            <div class="m7-inline">
+                <label class="m7-label">Horizon (jours)<input name="horizon_jours" type="number" min="1" value="{{ horizon }}" required></label>
+                <label class="m7-label">Fermetures (JSON : {"L001":[2,3]})<input name="fermetures_lits" placeholder='{"L001":[2,3]}'></label>
+            </div>
+            <details style="margin-top: .8rem">
+                <summary>Capacités optionnelles</summary>
+                <label class="m7-label">Capacité des chambres (JSON)</label><textarea class="m7-editor" name="capacite_chambres">{{ capacities_text }}</textarea>
+                <label class="m7-label">Heures de soins par service et par jour (JSON)</label><textarea class="m7-editor" name="capacite_soins">{{ staff_text }}</textarea>
+                <label class="m7-label">Équipements partagés par jour (JSON)</label><textarea class="m7-editor" name="capacite_equipements">{{ equipment_text }}</textarea>
+            </details>
+            <button class="m7-button" type="submit">Résoudre et afficher les résultats</button>
+        </form>
+    </div>
+
+    <div class="m7-tab-panel" id="panel-upload" role="tabpanel" aria-labelledby="tab-upload"
+         {% if active_tab != "upload" %}hidden{% endif %}>
+        <h3>1.2 Importer un fichier</h3>
+        <p>Formats acceptés : CSV combiné (une ligne par patient ou lit) ou JSON contenant les listes <code>patients</code> et <code>lits</code>.</p>
+        <form class="m7-upload" method="post" action="{{ url_for('m7.resultats_m7') }}" enctype="multipart/form-data">
+            <input type="hidden" name="mode" value="upload">
+            <label class="m7-label" for="data_file">1.2.1 Fichier CSV ou JSON</label>
+            <input id="data_file" name="data_file" type="file" accept=".csv,.json,application/json,text/csv" required>
+            <div class="m7-inline">
+                <label class="m7-label">1.2.2 Horizon (jours)<input name="horizon_jours" type="number" min="1" value="{{ horizon }}" required></label>
+                <label class="m7-label">1.2.3 Fermetures (JSON)<input name="fermetures_lits" placeholder='{"L001":[2,3]}'></label>
+            </div>
+            <button class="m7-button" type="submit">Importer, résoudre et afficher les résultats</button>
+        </form>
+        <details style="margin-top: .8rem">
+            <summary>Exemple de structure JSON</summary>
+            <pre style="white-space: pre-wrap; background: #f8fafc; padding: .8rem; border-radius: 8px; margin-top: .5rem">{{ data_json }}</pre>
+        </details>
+        <details style="margin-top: .8rem">
+            <summary>Colonnes CSV acceptées</summary>
+            <p class="m7-hint"><code>type,id,service,urgency,gender,isolation_required,stay_duration,arrival_day,max_wait,care_level,daily_care_hours,required_equipment,hospital_id,room_id,isolation,equipment,available,assignment_cost</code>. La colonne <code>type</code> vaut <code>patient</code> ou <code>lit</code>.</p>
+        </details>
+    </div>
 </section>
+{% endblock %}
+
+{% block extra_js %}
+<script>
+    const tabs = [...document.querySelectorAll('[role="tab"]')];
+    function selectTab(tab) {
+        for (const item of tabs) {
+            const selected = item === tab;
+            item.setAttribute("aria-selected", String(selected));
+            item.tabIndex = selected ? 0 : -1;
+            document.getElementById(item.getAttribute("aria-controls")).hidden = !selected;
+        }
+    }
+    for (const tab of tabs) {
+        tab.addEventListener("click", () => selectTab(tab));
+        tab.addEventListener("keydown", (event) => {
+            if (event.key === "ArrowRight" || event.key === "ArrowLeft") {
+                event.preventDefault();
+                const direction = event.key === "ArrowRight" ? 1 : -1;
+                const next = tabs[(tabs.indexOf(tab) + direction + tabs.length) % tabs.length];
+                selectTab(next);
+                next.focus();
+            }
+        });
+    }
+
+    document.addEventListener("click", (event) => {
+        const remove = event.target.closest("[data-remove-row]");
+        if (remove) {
+            remove.closest("tr").remove();
+            return;
+        }
+        const button = event.target.closest("[data-add-row]");
+        if (!button) return;
+        const isPatient = button.dataset.addRow === "patients-body";
+        const fields = isPatient
+            ? [
+                ["patient_id", "P004", "text"], ["patient_service", "service", "text"],
+                ["patient_urgency", "1", "number"], ["patient_gender", "mixte", "text"],
+                ["patient_isolation", "", "select:false:true"], ["patient_stay", "1", "number"],
+                ["patient_arrival", "1", "number"], ["patient_wait", "0", "number"],
+                ["patient_care_level", "0", "number"], ["patient_care_hours", "0", "number"],
+                ["patient_equipment", "monitor,respirator", "text"]
+            ]
+            : [
+                ["bed_id", "L004", "text"], ["bed_hospital_id", "H001", "text"],
+                ["bed_service", "service", "text"], ["bed_room_id", "R004", "text"],
+                ["bed_isolation", "", "select:false:true"], ["bed_equipment", "monitor", "text"],
+                ["bed_care_level", "3", "number"], ["bed_available", "", "select:true:false"],
+                ["bed_occupied", "", "select:false:true"], ["bed_unavailable_days", "2,3", "text"],
+                ["bed_cost", "0", "number"]
+            ];
+        const row = document.createElement("tr");
+        for (const [name, placeholder, type] of fields) {
+            const cell = document.createElement("td");
+            if (type.startsWith("select:")) {
+                const select = document.createElement("select");
+                select.name = name;
+                for (const value of type.split(":").slice(1)) {
+                    const option = document.createElement("option");
+                    option.value = value;
+                    option.textContent = value === "true" ? "Oui" : "Non";
+                    select.append(option);
+                }
+                cell.append(select);
+            } else {
+                const input = document.createElement("input");
+                input.name = name;
+                input.type = type;
+                input.placeholder = placeholder;
+                if (name.endsWith("_id") || name.endsWith("_service")) input.required = true;
+                if (type === "number") {
+                    input.min = name === "patient_stay" || name === "patient_arrival" ? "1" : "0";
+                    input.value = placeholder;
+                }
+                cell.append(input);
+            }
+            row.append(cell);
+        }
+        const action = document.createElement("td");
+        const removeButton = document.createElement("button");
+        removeButton.type = "button";
+        removeButton.className = "m7-remove";
+        removeButton.dataset.removeRow = "";
+        removeButton.textContent = "Retirer";
+        action.append(removeButton);
+        row.append(action);
+        document.getElementById(button.dataset.addRow).append(row);
+    });
+</script>
 {% endblock %}
