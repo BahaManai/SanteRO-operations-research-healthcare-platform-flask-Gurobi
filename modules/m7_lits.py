@@ -103,6 +103,9 @@ def _prepare_data(data: dict, params: dict) -> tuple:
         normalized["sexe_norm"] = _normalize_gender(
             patient.get("gender", patient.get("sexe", "mixte"))
         )
+        normalized["lit_impose"] = str(
+            patient.get("preferred_bed", patient.get("lit_impose", "")) or ""
+        ).strip()
         normalized_patients.append(normalized)
 
     normalized_beds = []
@@ -148,6 +151,8 @@ def _prepare_data(data: dict, params: dict) -> tuple:
         )
         normalized["chambre"] = str(bed.get("room_id", bed["id"])).strip() or normalized["id"]
         normalized["hopital"] = str(bed.get("hospital_id", bed.get("hopital_id", "H001"))).strip() or "H001"
+        normalized["bloc"] = str(bed.get("bloc", bed.get("wing", ""))).strip()
+        normalized["patient_actuel"] = str(bed.get("occupant_name", bed.get("patient_actuel", ""))).strip()
         normalized["sexe_norm"] = _normalize_gender(
             bed.get("allowed_gender", bed.get("sexe", "mixte"))
         )
@@ -264,6 +269,21 @@ def _explain_waiting_patients(
     patient_by_id = {p["id"]: p for p in patients}
     for pid in waiting_list:
         patient = patient_by_id[pid]
+        if patient.get("lit_impose"):
+            target_bed = next((b for b in beds if b["id"] == patient["lit_impose"]), None)
+            if target_bed is not None:
+                is_comp, _ = _compatible(patient, target_bed, cost_data)
+                if not is_comp:
+                    explanations[pid] = (
+                        f"Le lit choisi manuellement ({target_bed['id']} — {target_bed['service']}) "
+                        f"n'est pas médicalement compatible avec le patient {pid} (service, niveau de soins, isolement ou équipement)."
+                    )
+                else:
+                    explanations[pid] = (
+                        f"Le lit choisi manuellement ({target_bed['id']}) est déjà occupé, fermé ou réservé "
+                        f"sur la fenêtre [J{patient['arrivee']}, J{patient['arrivee'] + patient['attente_max']}]."
+                    )
+                continue
         service_beds = [
             b for b in beds if b["service"].lower() == patient["service_requis"].lower()
         ]
@@ -414,7 +434,14 @@ def solve(data: dict, params: dict) -> dict:
     allowed = []
     pair_costs = {}
     for patient in patients:
+        pinned_bed = patient.get("lit_impose", "")
+        if pinned_bed and pinned_bed not in bed_by_id:
+            raise ValueError(
+                f"Lit imposé inconnu « {pinned_bed} » pour le patient {patient['id']}."
+            )
         for bed in beds:
+            if pinned_bed and bed["id"] != pinned_bed:
+                continue
             is_compatible, cost = _compatible(patient, bed, cost_data)
             if not is_compatible:
                 continue
@@ -820,8 +847,13 @@ def solve(data: dict, params: dict) -> dict:
                 if cell_state == "free":
                     if bed["occupe"] or day in bed["jours_occupes"]:
                         cell_state = "initial_occupied"
-                        cell_label = "Occupé (init.)"
-                        cell_detail = "Patient déjà hospitalisé avant le début du planning"
+                        occ_label = bed.get("patient_actuel") or "Occupé (init.)"
+                        cell_label = occ_label
+                        cell_detail = (
+                            f"Occupé par {occ_label} (patient déjà hospitalisé)"
+                            if bed.get("patient_actuel")
+                            else "Patient déjà hospitalisé avant le début du planning"
+                        )
                     elif is_closed:
                         cell_state = "closed"
                         cell_label = "Fermé / Maint."
@@ -844,12 +876,14 @@ def solve(data: dict, params: dict) -> dict:
                 {
                     "lit_id": b_id,
                     "hopital": bed["hopital"],
+                    "bloc": bed.get("bloc", ""),
                     "service": bed["service"],
                     "chambre": bed["chambre"],
                     "isolement": bed["isolement_autorise"],
                     "niveau_soins": bed["niveau_soins"],
                     "equipements": sorted(bed["equipements"]),
                     "cout": bed["cout"],
+                    "patient_actuel": bed.get("patient_actuel", ""),
                     "jours": days_cells,
                 }
             )
@@ -863,11 +897,14 @@ def solve(data: dict, params: dict) -> dict:
             details_admissions.append(
                 {
                     "patient_id": pid,
+                    "nom": p_obj.get("nom", pid),
                     "service": p_obj["service_requis"],
                     "urgence": p_obj["urgence"],
                     "sexe": p_obj["sexe_norm"],
                     "isolement": p_obj["isolement_requis"],
                     "lit_id": b_id,
+                    "lit_impose": bool(p_obj.get("lit_impose")),
+                    "bloc": b_obj.get("bloc", ""),
                     "chambre": b_obj["chambre"],
                     "hopital": b_obj["hopital"],
                     "jour_arrivee": p_obj["arrivee"],

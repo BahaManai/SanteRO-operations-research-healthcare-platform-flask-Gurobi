@@ -213,9 +213,15 @@ def test_m7_page_accepts_simple_form():
 def test_m7_input_page_has_two_numbered_tabs():
     client = create_app().test_client()
 
-    response = client.get("/m7/")
+    # Page 1 (/m7/) displays hospital visualization & editor; Page 2 (/m7/affectation) has Urgent/Planning + 2 numbered tabs
+    page1 = client.get("/m7/")
+    assert page1.status_code == 200
+    assert b"/m7/affectation" in page1.data
 
+    response = client.get("/m7/affectation")
     assert response.status_code == 200
+    assert b"Affectation Urgente" in response.data
+    assert b"Planification Multi-Jours" in response.data
     assert b"1. Saisie manuelle" in response.data
     assert b"2. Import CSV / JSON" in response.data
     assert b"role=\"tablist\"" in response.data
@@ -489,3 +495,254 @@ def test_m7_page_accepts_csv_file():
     assert "P1".encode() in response.data
     assert "L1".encode() in response.data
     assert "5.00".encode() in response.data
+
+
+def test_m7_saved_hospital_blocks_and_emergency_assignment(tmp_path, monkeypatch):
+    import routes.m7_routes as m7_routes
+
+    temp_saved = tmp_path / "m7_hopital_saved.json"
+    monkeypatch.setattr(m7_routes, "SAVED_HOSPITAL_PATH", temp_saved)
+
+    client = create_app().test_client()
+    # 1. Vérifier la Page 1 (/m7/ : KPIs, Vigilance, Services) et la page dédiée (/m7/hopital-plan : Plan & Config)
+    dash_page = client.get("/m7/")
+    assert dash_page.status_code == 200
+    assert "Visualiser l'Hôpital".encode() in dash_page.data
+    assert b"/m7/hopital-plan" in dash_page.data
+    assert "Occupation par Service Médical".encode() in dash_page.data
+    assert "Comparatif des Services & Capacités".encode() in dash_page.data
+    assert "État de vigilance & Alertes".encode() in dash_page.data
+    assert b'id="m7-hospital-floor"' not in dash_page.data
+
+    plan_page = client.get("/m7/hopital-plan")
+    assert plan_page.status_code == 200
+    assert "Bloc A".encode() in plan_page.data
+    assert "Bloc B".encode() in plan_page.data
+    assert "Bloc C".encode() in plan_page.data
+    assert b"L-REA-02" in plan_page.data
+
+    # 2. Affecter un patient en urgence en se basant sur les données sauvegardées
+    urg_resp = client.post(
+        "/m7/urgence",
+        data={
+            "urg_id": "URG-TEST-99",
+            "urg_nom": "M. Test Urgence",
+            "urg_service": "reanimation",
+            "urg_urgency": "10",
+            "urg_gender": "M",
+            "urg_isolation": "true",
+            "urg_care_level": "3",
+            "urg_stay": "3",
+            "urg_equipment": "monitor,respirator",
+            "urg_preferred_bed": "",
+            "urg_save_state": "true",
+        },
+    )
+    assert urg_resp.status_code == 200
+    assert b"URG-TEST-99" in urg_resp.data
+    assert b"L-REA-02" in urg_resp.data
+
+    # 3. Vérifier que le lit L-REA-02 est désormais marqué occupé dans Saved Data
+    state = m7_routes.load_saved_hospital()
+    bed_rea2 = next(b for b in state["lits"] if b["id"] == "L-REA-02")
+    assert bed_rea2["occupied"] is True
+    assert "M. Test Urgence" in bed_rea2["occupant_name"]
+
+    # 4. Libérer le lit en 1 clic
+    free_resp = client.post(
+        "/m7/hopital/lit-etat",
+        data={"bed_id": "L-REA-02", "new_status": "free"},
+    )
+    assert free_resp.status_code == 200
+    state_after = m7_routes.load_saved_hospital()
+    assert next(b for b in state_after["lits"] if b["id"] == "L-REA-02")["occupied"] is False
+
+
+def test_m7_supports_pinned_bed_and_arbitrary_horizon():
+    data = {
+        "patients": [
+            {
+                "id": "P-VIP",
+                "service": "cardiologie",
+                "arrival_day": 1,
+                "stay_duration": 4,
+                "max_wait": 2,
+                "preferred_bed": "L2",
+            },
+            {
+                "id": "P-2",
+                "service": "cardiologie",
+                "arrival_day": 5,
+                "stay_duration": 5,
+                "max_wait": 3,
+            },
+        ],
+        "lits": [
+            {"id": "L1", "service": "cardiologie", "assignment_cost": 1},
+            {"id": "L2", "service": "cardiologie", "assignment_cost": 25},
+        ],
+    }
+
+    result = solve(data, params={"horizon_jours": 14})
+    assert result["statut"] == "optimal"
+    assert result["solution"]["affectations"]["P-VIP"] == "L2"
+    assert result["solution"]["affectations"]["P-2"] == "L1"
+
+
+def test_m7_add_bed_to_saved_hospital_and_what_if_crisis(tmp_path, monkeypatch):
+    import json
+    import routes.m7_routes as m7_routes
+
+    temp_saved = tmp_path / "m7_hopital_saved.json"
+    monkeypatch.setattr(m7_routes, "SAVED_HOSPITAL_PATH", temp_saved)
+    client = create_app().test_client()
+
+    # 1. Ajout d'un nouveau lit dans le Bloc A sauvegardé
+    add_resp = client.post(
+        "/m7/hopital/ajouter-lit",
+        data={
+            "new_bed_bloc": "BLOC-A",
+            "new_bed_service": "cardiologie",
+            "new_bed_id": "L-CAR-99",
+            "new_bed_room": "CH-A199",
+            "new_bed_care_level": "3",
+            "new_bed_isolation": "true",
+            "new_bed_equipment": "monitor,oxygen",
+        },
+    )
+    assert add_resp.status_code == 200
+    assert b"L-CAR-99" in add_resp.data
+
+    # 2. Simulation de crise What-If (urgence vitale + panne de lit + pénurie M6)
+    scenario_state = {
+        "data": m7_routes.EXAMPLE_DATA,
+        "horizon": 5,
+        "fermetures_lits": {},
+        "non_mixite_chambres": True,
+        "preset": "normal",
+    }
+    for crisis_type in ("urgence_vitale", "panne_lit", "penurie_soins"):
+        resp = client.post(
+            "/m7/simuler-crise",
+            data={
+                "scenario_state_json": json.dumps(scenario_state),
+                "crisis_type": crisis_type,
+                "crisis_service": "cardiologie",
+                "crisis_bed_id": "L001",
+            },
+        )
+        assert resp.status_code == 200
+        assert "Impact mesuré".encode() in resp.data
+        assert b"plotly" in resp.data.lower()
+
+
+def test_m7_digital_twin_map_and_live_optimize_api(tmp_path, monkeypatch):
+    import routes.m7_routes as m7_routes
+
+    temp_saved = tmp_path / "m7_hopital_saved.json"
+    monkeypatch.setattr(m7_routes, "SAVED_HOSPITAL_PATH", temp_saved)
+    client = create_app().test_client()
+
+    # 1. Page 1 (/m7/) loads KPIs & analytics; /m7/hopital-plan loads interactive floor plan & Smart Bed Finder
+    dash_page = client.get("/m7/")
+    assert dash_page.status_code == 200
+    assert b"hospital-map.css" in dash_page.data
+    assert b"hospital-map.js" in dash_page.data
+    assert b"kpi-total-beds" in dash_page.data
+    assert b"/m7/hopital-plan" in dash_page.data
+
+    page = client.get("/m7/hopital-plan")
+    assert page.status_code == 200
+    assert b"hospital-map.css" in page.data
+    assert b"hospital-map.js" in page.data
+    assert b"m7-hospital-floor" in page.data
+    assert b"m7-context-drawer" in page.data
+    assert b"Smart Bed Finder" in page.data
+
+    # 2. Static assets are served properly
+    css_resp = client.get("/static/css/hospital-map.css")
+    js_resp = client.get("/static/js/hospital-map.js")
+    assert css_resp.status_code == 200 and b".m7-hospital-map" in css_resp.data
+    assert js_resp.status_code == 200 and b"selectDepartment" in js_resp.data
+
+    # 3. Synchronized hospital state API starts with 0 fake waiting patients
+    state_resp = client.get("/m7/api/hospital-state")
+    assert state_resp.status_code == 200
+    state_json = state_resp.get_json()
+    assert state_json["ok"] is True
+    assert state_json["state"]["patients_attente_urgences"] == []
+    services = {b["service"] for b in state_json["state"]["lits"]}
+    assert {"cardiologie", "reanimation", "urgences", "chirurgie", "pediatrie"}.issubset(services)
+
+    # 4. Unallocated emergency admission automatically enters the hospital waiting list with its reason
+    unplaced = client.post(
+        "/m7/urgence",
+        data={
+            "urg_id": "URG-WAIT-1",
+            "urg_nom": "Mme Attente",
+            "urg_service": "infectiologie",
+            "urg_urgency": "10",
+            "urg_gender": "F",
+            "urg_isolation": "true",
+            "urg_care_level": "3",
+            "urg_stay": "2",
+            "urg_equipment": "ecmo_specifique",
+            "urg_save_state": "true",
+        },
+    )
+    assert unplaced.status_code == 200
+    state_after_wait = m7_routes.load_saved_hospital()
+    assert len(state_after_wait["patients_attente_urgences"]) == 1
+    assert state_after_wait["patients_attente_urgences"][0]["id"] == "URG-WAIT-1"
+    assert "ecmo_specifique" in state_after_wait["patients_attente_urgences"][0]["motif_attente"]
+
+    # Equip a bed with ecmo_specifique so Gurobi live optimization can now allocate URG-WAIT-1!
+    client.post(
+        "/m7/hopital/modifier-lit",
+        data={"bed_id": "L-INF-02", "equipment": "monitor,oxygen,respirator,ecmo_specifique"},
+    )
+    opt_resp = client.post("/m7/api/optimize", json={"horizon_jours": 5, "commit": True})
+    assert opt_resp.status_code == 200
+    opt_json = opt_resp.get_json()
+    assert opt_json["ok"] is True
+    assert opt_json["result"]["statut"] == "optimal"
+    assert opt_json["before_after"]["after"]["new_assignments"] == 1
+    assert opt_json["state"]["patients_attente_urgences"] == []
+
+    # 5. Page 1 Hospital CRUD: Add a new Block with 2 auto-created beds, edit a bed, and delete a block
+    add_bloc = client.post(
+        "/m7/hopital/ajouter-bloc",
+        data={
+            "bloc_id": "BLOC-E",
+            "bloc_nom": "Bloc E — Neurologie",
+            "bloc_couleur": "#0284c7",
+            "bloc_services": "neurologie",
+            "bloc_description": "Unité neuro-vasculaire",
+            "bloc_nb_lits_init": "2",
+        },
+    )
+    assert add_bloc.status_code == 200
+    assert b"Bloc E" in add_bloc.data
+    assert b"L-NEU-01" in add_bloc.data
+
+    edit_bed = client.post(
+        "/m7/hopital/modifier-lit",
+        data={
+            "bed_id": "L-NEU-01",
+            "room_id": "CH-E99",
+            "care_level": "3",
+            "isolation": "true",
+            "equipment": "monitor,respirator",
+            "assignment_cost": "14",
+        },
+    )
+    assert edit_bed.status_code == 200
+    assert b"CH-E99" in edit_bed.data
+
+    del_bloc = client.post("/m7/hopital/supprimer-bloc", data={"bloc_id": "BLOC-E"})
+    assert del_bloc.status_code == 200
+    assert b"L-NEU-01" not in m7_routes.SAVED_HOSPITAL_PATH.read_bytes()
+
+
+
+
