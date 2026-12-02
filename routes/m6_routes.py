@@ -190,13 +190,14 @@ def _verrou_echanges():
 
 def _lire_echanges():
     if not EXCHANGE_STORE.exists():
-        return {"active_plan": None, "requests": []}
+        return {"active_plan": None, "requests": [], "absences": []}
     with EXCHANGE_STORE.open(encoding="utf-8") as fichier:
         contenu = json.load(fichier)
     if not isinstance(contenu, dict) or not isinstance(contenu.get("requests", []), list):
         raise ValueError("Le stockage des échanges M6 est invalide.")
     contenu.setdefault("active_plan", None)
     contenu.setdefault("requests", [])
+    contenu.setdefault("absences", [])
     return contenu
 
 
@@ -241,6 +242,7 @@ def _sauvegarder_planning(contexte, resultat):
         ancien = contenu.get("active_plan") or {}
         if ancien.get("id"):
             _perimer_demandes(contenu, ancien["id"])
+            _perimer_absences(contenu, ancien["id"])
         contenu["active_plan"] = {
             "id": plan_id, "fingerprint": empreinte,
             "created_at": datetime.now(timezone.utc).isoformat(),
@@ -256,6 +258,210 @@ def _affectation_reelle(plan, infirmier, jour, service):
                   if item["infirmier"] == infirmier), None)
     return bool(ligne and isinstance(jour, int) and 0 <= jour < len(ligne["jours"])
                 and ligne["jours"][jour] == service and service in SERVICES)
+
+
+def _cle_absence(infirmier, jour, service):
+    return f"{infirmier}|{jour}|{service}"
+
+
+def _perimer_absences(contenu, ancien_plan_id, sauf_id=None):
+    for absence in contenu.get("absences", []):
+        if (absence.get("plan_id") == ancien_plan_id and absence.get("id") != sauf_id
+                and absence.get("status") in {"declared", "pending", "no_candidate"}):
+            absence["status"] = "cancelled"
+            absence["message"] = "Le planning a chang\u00e9 ; red\u00e9clarez cette absence sur le planning actif."
+            _evenement(absence, "cancelled", absence["message"])
+
+
+def _declarer_absence(contenu, formulaire):
+    plan = contenu.get("active_plan")
+    if not plan or formulaire.get("plan_id") != plan["id"]:
+        raise ValueError("Le planning a chang\u00e9. Actualisez la page avant de d\u00e9clarer une absence.")
+    infirmier = formulaire.get("infirmier", "").strip()
+    try:
+        jour = int(formulaire.get("jour", ""))
+    except (TypeError, ValueError) as exc:
+        raise ValueError("Le jour de l'absence est invalide.") from exc
+    service = formulaire.get("service", "")
+    if not _affectation_reelle(plan, infirmier, jour, service):
+        raise ValueError("Cette affectation n'existe plus dans le planning actif.")
+    cle = _cle_absence(infirmier, jour, service)
+    for existante in contenu.get("absences", []):
+        if (existante.get("plan_id") == plan["id"] and existante.get("status") != "cancelled"
+                and _cle_absence(existante["infirmier"], existante["jour"], existante["service"]) == cle):
+            raise ValueError("Cette affectation poss\u00e8de d\u00e9j\u00e0 une d\u00e9claration d'absence.")
+    personne = next(p for p in plan["context"]["infirmiers"] if p["id"] == infirmier)
+    absence = {
+        "id": uuid4().hex, "plan_id": plan["id"],
+        "created_at": datetime.now(timezone.utc).isoformat(),
+        "infirmier": infirmier, "infirmier_name": _libelle_personnel(personne),
+        "jour": jour, "service": service,
+        "duree": plan["context"].get("heures_services", {}).get(service, 0),
+        "reason": formulaire.get("motif", "").strip(), "status": "declared",
+        "candidates": [], "message": None,
+    }
+    _evenement(absence, "declared", "Absence d\u00e9clar\u00e9e ; le planning n'a pas \u00e9t\u00e9 modifi\u00e9.")
+    contenu.setdefault("absences", []).append(absence)
+    return absence
+
+
+def _diagnostic_remplacement(plan, absence, candidat):
+    """Teste une proposition en fixant tout le planning dans le solveur M6."""
+    contexte = copy.deepcopy(plan["context"])
+    solution = plan["result"]["solution"]
+    infirmier_absent = absence["infirmier"]
+    jour, service = absence["jour"], absence["service"]
+    identifiant = candidat["id"]
+    personne = next(p for p in contexte["infirmiers"] if p["id"] == identifiant)
+    ligne = {row["infirmier"]: row["jours"] for row in solution["planning"]}
+    horaires = contexte.get("heures_services", {})
+    duree = float(horaires.get(service, 0))
+    charges = solution.get("heures_par_infirmier", {})
+    nuits = solution.get("nuits_par_infirmier", {})
+    heures_actuelles = float(charges.get(identifiant, 0))
+    nuits_actuelles = int(nuits.get(identifiant, 0))
+
+    def incompatible(raison, indisponible=False):
+        return {"status": "unavailable" if indisponible else "incompatible", "reason": raison,
+                "hours": heures_actuelles, "nights": nuits_actuelles,
+                "contract": personne.get("contrat", ""), "objective": None}
+
+    if identifiant == infirmier_absent:
+        return incompatible("L'infirmier absent ne peut pas se remplacer lui-m\u00eame.")
+    indisponible = set()
+    for entry in personne.get("indisponibilites", []) or []:
+        if isinstance(entry, dict):
+            if entry.get("jour") == jour and entry.get("service") in (None, service):
+                indisponible.add((jour, entry.get("service")))
+        elif entry == jour:
+            indisponible.add((jour, None))
+    if indisponible:
+        return incompatible("Est indisponible pour ce jour ou ce service.", indisponible=True)
+    if ligne[identifiant][jour] is not None:
+        return incompatible(f"Poss\u00e8de d\u00e9j\u00e0 une affectation le jour J{jour + 1}.")
+
+    semaine_debut = (jour // 7) * 7
+    semaine_fin = min(semaine_debut + 7, len(ligne[identifiant]))
+    jours_travailles = sum(ligne[identifiant][d] is not None for d in range(semaine_debut, semaine_fin))
+    heures_semaine_cent = sum(round(float(horaires.get(ligne[identifiant][d], 0)) * 100)
+                              for d in range(semaine_debut, semaine_fin) if ligne[identifiant][d])
+    limites_contrat = (contexte.get("contrats", {}) or {}).get(personne.get("contrat"), {}) or {}
+    max_jours = personne.get("max_jours_semaine", limites_contrat.get(
+        "max_jours_semaine", contexte.get("max_jours_semaine", 5)))
+    max_heures = float(personne.get("max_heures_semaine", limites_contrat.get(
+        "max_heures_semaine", contexte.get("max_heures_semaine", 40))))
+    if jours_travailles + 1 > max_jours:
+        return incompatible("D\u00e9passe le maximum de jours de travail hebdomadaire.")
+    if heures_semaine_cent + round(duree * 100) > round(max_heures * 100):
+        return incompatible("D\u00e9passe le maximum d'heures contractuelles cette semaine.")
+    if jour > 0 and ligne[identifiant][jour - 1] == "nuit":
+        return incompatible("Le repos obligatoire apr\u00e8s une nuit emp\u00eache cette affectation.")
+    if service == "nuit" and jour + 1 < len(ligne[identifiant]) and ligne[identifiant][jour + 1] is not None:
+        return incompatible("Le poste de nuit imposerait un repos le lendemain.")
+
+    fixes = []
+    for row in solution["planning"]:
+        for day, shift in enumerate(row["jours"]):
+            if row["infirmier"] == infirmier_absent and day == jour:
+                shift = None
+            if row["infirmier"] == identifiant and day == jour:
+                shift = service
+            fixes.append({"infirmier": row["infirmier"], "jour": day, "service": shift})
+    contexte["affectations_fixes"] = fixes
+    try:
+        verification = solve({}, contexte)
+    except (ValueError, RuntimeError) as exc:
+        return incompatible(f"V\u00e9rification M6 impossible : {exc}")
+    if not verification.get("solution"):
+        return incompatible("Une autre contrainte obligatoire du planning M6 rend ce remplacement impossible.")
+    preference_penalite = 0.0
+    for preference in contexte.get("preferences", []) or []:
+        if (preference.get("infirmier") == identifiant and preference.get("jour") == jour
+                and preference.get("service") == service):
+            if bool(preference.get("souhaite", True)) is False:
+                preference_penalite += float(preference.get("penalite", contexte.get("penalite_preferences", 10)))
+    return {"status": "compatible", "reason": "Toutes les contraintes obligatoires M6 sont respect\u00e9es.",
+            "hours": heures_actuelles, "nights": nuits_actuelles,
+            "contract": personne.get("contrat", ""), "objective": verification.get("objectif", 0),
+            "preference_penalty": preference_penalite,
+            "rank": (heures_actuelles + duree, nuits_actuelles + int(service == "nuit"),
+                     preference_penalite, float(verification.get("objectif", 0)), identifiant)}
+
+
+def _rechercher_remplacants(contenu, absence):
+    plan = contenu.get("active_plan")
+    if not plan or plan.get("id") != absence.get("plan_id"):
+        raise ValueError("Le planning a chang\u00e9 depuis la d\u00e9claration. Red\u00e9clarez l'absence.")
+    candidats = []
+    for personne in plan["context"].get("infirmiers", []):
+        diagnostic = _diagnostic_remplacement(plan, absence, personne)
+        candidats.append({"id": personne["id"], "name": _libelle_personnel(personne), **diagnostic})
+    compatibles = sorted((c for c in candidats if c["status"] == "compatible"), key=lambda c: c["rank"])
+    incompatibles = [c for c in candidats if c["status"] != "compatible"]
+    absence["candidates"] = [{k: v for k, v in c.items() if k != "rank"} for c in compatibles + incompatibles]
+    absence["status"] = "pending" if compatibles else "no_candidate"
+    absence["message"] = None if compatibles else "Aucun rempla\u00e7ant compatible n'a \u00e9t\u00e9 trouv\u00e9 ; le service reste en sous-effectif."
+    _evenement(absence, absence["status"], absence["message"] or f"{len(compatibles)} rempla\u00e7ant(s) compatible(s) trouv\u00e9(s).")
+    return absence["candidates"]
+
+
+def _confirmer_remplacement(contenu, formulaire):
+    plan = contenu.get("active_plan")
+    absence = next((a for a in contenu.get("absences", []) if a.get("id") == formulaire.get("absence_id")), None)
+    if not absence or absence.get("status") != "pending":
+        raise ValueError("Cette absence n'est plus en attente d'un remplacement.")
+    if not plan or plan.get("id") != absence.get("plan_id") or formulaire.get("plan_id") != plan.get("id"):
+        raise ValueError("Le planning a chang\u00e9 ; aucun remplacement n'a \u00e9t\u00e9 appliqu\u00e9.")
+    identifiant = formulaire.get("candidat_id", "")
+    candidat = next((c for c in absence.get("candidates", [])
+                     if c.get("id") == identifiant and c.get("status") == "compatible"), None)
+    personne = next((p for p in plan["context"].get("infirmiers", []) if p["id"] == identifiant), None)
+    if not candidat or not personne:
+        raise ValueError("Choisissez un rempla\u00e7ant marqu\u00e9 compatible.")
+    diagnostic = _diagnostic_remplacement(plan, absence, personne)
+    if diagnostic["status"] != "compatible":
+        raise ValueError(diagnostic["reason"])
+    contexte = copy.deepcopy(plan["context"])
+    fixes = []
+    solution = plan["result"]["solution"]
+    for row in solution["planning"]:
+        for day, shift in enumerate(row["jours"]):
+            if row["infirmier"] == absence["infirmier"] and day == absence["jour"]:
+                shift = None
+            if row["infirmier"] == identifiant and day == absence["jour"]:
+                shift = absence["service"]
+            fixes.append({"infirmier": row["infirmier"], "jour": day, "service": shift})
+    contexte["affectations_fixes"] = fixes
+    resultat = solve({}, contexte)
+    if not resultat.get("solution"):
+        raise ValueError("La v\u00e9rification finale du solveur a refus\u00e9 le remplacement. Le planning reste inchang\u00e9.")
+    ancien_id = plan["id"]
+    plan["id"] = uuid4().hex
+    plan["created_at"] = datetime.now(timezone.utc).isoformat()
+    plan["result"] = resultat
+    plan["fingerprint"] = hashlib.sha256(json.dumps(
+        {"context": contexte, "result": resultat}, sort_keys=True, ensure_ascii=False
+    ).encode("utf-8")).hexdigest()
+    plan["context"] = {k: v for k, v in contexte.items() if k != "affectations_fixes"}
+    absence.update(status="confirmed", replacement_id=identifiant,
+                   replacement_name=_libelle_personnel(personne), confirmed_plan_id=plan["id"],
+                   message="Remplacement confirm\u00e9 apr\u00e8s validation compl\u00e8te par OR-Tools.")
+    absence["resulting_hours"] = resultat["solution"]["heures_par_infirmier"].get(identifiant, 0)
+    absence["resulting_nights"] = resultat["solution"]["nuits_par_infirmier"].get(identifiant, 0)
+    _evenement(absence, "confirmed", absence["message"])
+    _perimer_demandes(contenu, ancien_id)
+    _perimer_absences(contenu, ancien_id, sauf_id=absence["id"])
+    return plan
+
+
+def _annuler_absence(contenu, formulaire):
+    absence = next((a for a in contenu.get("absences", []) if a.get("id") == formulaire.get("absence_id")), None)
+    if not absence or absence.get("status") not in {"declared", "pending", "no_candidate"}:
+        raise ValueError("Cette absence ne peut plus \u00eatre annul\u00e9e ; un remplacement confirm\u00e9 n'est pas annulable ici.")
+    absence["status"] = "cancelled"
+    absence["message"] = "La d\u00e9claration d'absence a \u00e9t\u00e9 annul\u00e9e ; le planning n'a pas chang\u00e9."
+    _evenement(absence, "cancelled", absence["message"])
+    return absence
 
 
 def _lire_poste(formulaire, cle):
@@ -488,6 +694,7 @@ def page_m6():
     resultat = erreur = None
     erreur_personnel = None
     erreur_echange = None
+    erreur_absence = None
     formulaire_personnel = {}
     ouvrir_dialogue = False
     if request.method == "POST" and request.form.get("action") == "enregistrer_personnel":
@@ -498,6 +705,39 @@ def page_m6():
             return redirect(url_for("m6.page_m6", personnel=operation))
         except (OSError, UnicodeError, csv.Error, ValueError) as exc:
             erreur_personnel = str(exc)
+    elif request.method == "POST" and request.form.get("action", "").startswith("absence_"):
+        formulaire_absence = request.form.to_dict()
+        try:
+            with _verrou_echanges():
+                contenu = _lire_echanges()
+                action_absence = formulaire_absence.get("action")
+                if action_absence == "absence_declare":
+                    affectation = formulaire_absence.get("affectation", "")
+                    if affectation:
+                        try:
+                            infirmier, jour, service = affectation.rsplit("|", 2)
+                        except ValueError as exc:
+                            raise ValueError("Choisissez une affectation du planning.") from exc
+                        formulaire_absence.update(infirmier=infirmier, jour=jour, service=service)
+                    absence = _declarer_absence(contenu, formulaire_absence)
+                elif action_absence == "absence_search":
+                    absence = next((a for a in contenu.get("absences", [])
+                                    if a.get("id") == formulaire_absence.get("absence_id")), None)
+                    if not absence or absence.get("status") not in {"declared", "pending", "no_candidate"}:
+                        raise ValueError("Cette déclaration d'absence n'est plus modifiable.")
+                    _rechercher_remplacants(contenu, absence)
+                elif action_absence == "absence_confirm":
+                    plan = _confirmer_remplacement(contenu, formulaire_absence)
+                    absence = next(a for a in contenu["absences"]
+                                   if a.get("id") == formulaire_absence.get("absence_id"))
+                elif action_absence == "absence_cancel":
+                    absence = _annuler_absence(contenu, formulaire_absence)
+                else:
+                    raise ValueError("Action de gestion des absences inconnue.")
+                _ecrire_echanges(contenu)
+            return redirect(url_for("m6.page_m6", absence=absence["id"]))
+        except (OSError, UnicodeError, csv.Error, ValueError, RuntimeError) as exc:
+            erreur_absence = str(exc)
     elif request.method == "POST" and request.form.get("action", "").startswith("exchange_"):
         try:
             action_echange = request.form.get("action")
@@ -565,6 +805,14 @@ def page_m6():
         resultat = plan_actif["result"]
     contexte_actif = plan_actif.get("context", {}) if plan_actif else {}
     resultat_actif = plan_actif.get("result") if plan_actif else None
+    absences = echanges.get("absences", [])
+    absence_active = next((a for a in absences if a.get("id") == request.args.get("absence")), None)
+    libelles_absences = {
+        "declared": "Absence d\u00e9clar\u00e9e", "pending": "En attente de remplacement",
+        "confirmed": "Remplacement confirm\u00e9", "no_candidate": "Aucun rempla\u00e7ant disponible",
+        "cancelled": "Annul\u00e9e",
+    }
+    succes_absence = (libelles_absences.get(absence_active.get("status")) if absence_active else None)
     donnees_echange = None
     if resultat and resultat.get("solution") and resultat_actif and resultat_actif.get("solution"):
         donnees_echange = {
@@ -597,6 +845,12 @@ def page_m6():
                     else identifiant
                 )
     personnel_labels = {p["id"]: _libelle_personnel(p) for p in contexte_actif.get("infirmiers", [])}
+    absence_people = dict(personnel_labels)
+    for absence in absences:
+        if absence.get("infirmier"):
+            absence_people.setdefault(absence["infirmier"], absence.get("infirmier_name", absence["infirmier"]))
+        if absence.get("replacement_id"):
+            absence_people.setdefault(absence["replacement_id"], absence.get("replacement_name", absence["replacement_id"]))
     messages_personnel = {"ajoute": "L’infirmier a été ajouté au registre.",
                           "modifie": "Les informations de l’infirmier ont été mises à jour."}
     messages_echange = {
@@ -615,6 +869,9 @@ def page_m6():
                            succes_personnel=messages_personnel.get(request.args.get("personnel")),
                            erreur_echange=erreur_echange,
                            succes_echange=messages_echange.get(request.args.get("echange")),
+                           erreur_absence=erreur_absence, succes_absence=succes_absence,
+                           absences=absences, absence_active=absence_active,
+                           libelles_absences=libelles_absences, absence_people=absence_people,
                            echanges=echanges.get("requests", []), plan_actif=plan_actif,
                            donnees_echange=donnees_echange, exchange_people=exchange_people,
                            personnel_labels=personnel_labels,

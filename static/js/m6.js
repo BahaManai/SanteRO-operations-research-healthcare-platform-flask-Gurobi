@@ -75,6 +75,9 @@
     const people=new Map(data.personnel.map(person=>[person.id,person.label||person.id]));
     const pending=new Set(data.pending_shifts||[]);
     const picker=document.getElementById('m6-picker-dialog');
+    const cellActions=document.getElementById('m6-cell-action-dialog');
+    const absenceDialog=document.getElementById('m6-absence-dialog');
+    let selectedCell=null;
     const table=document.getElementById('m6-picker-table');
     const requester=document.getElementById('m6-swap-requester');
     const requesterShift=document.getElementById('m6-swap-requester-shift');
@@ -123,10 +126,28 @@
       document.getElementById('m6-picker-feedback').textContent='';updateSummary();exchangeDialog.showModal();
     }
     document.querySelectorAll('[data-swap-person]').forEach(cell=>{
-      const start=()=>startFromCell(cell);
-      cell.setAttribute('aria-label',`\u00c9changer ce poste : ${people.get(cell.dataset.swapPerson)||cell.dataset.swapPerson}, J${Number(cell.dataset.swapDay)+1}, ${labels[cell.dataset.swapService]}`);
-      cell.title='\u00c9changer ce poste';cell.addEventListener('click',start);cell.addEventListener('keydown',e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();start()}});
+      const chooseAction=()=>{
+        selectedCell=cell;
+        const item={id:cell.dataset.swapPerson,day:Number(cell.dataset.swapDay),service:cell.dataset.swapService};
+        document.getElementById('m6-cell-action-summary').textContent=shiftLabel(item.id,item.day,item.service);
+        cellActions.showModal();
+      };
+      cell.setAttribute('aria-label',`Échanger ce poste ou déclarer une absence : ${people.get(cell.dataset.swapPerson)||cell.dataset.swapPerson}, J${Number(cell.dataset.swapDay)+1}, ${labels[cell.dataset.swapService]}`);
+      cell.title='Actions sur cette affectation';cell.addEventListener('click',chooseAction);cell.addEventListener('keydown',e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();chooseAction()}});
     });
+    document.getElementById('m6-close-cell-action').addEventListener('click',()=>cellActions.close());
+    document.getElementById('m6-cell-exchange').addEventListener('click',()=>{if(!selectedCell)return;cellActions.close();startFromCell(selectedCell)});
+    document.getElementById('m6-cell-absence').addEventListener('click',()=>{
+      if(!selectedCell)return;
+      const item={id:selectedCell.dataset.swapPerson,day:Number(selectedCell.dataset.swapDay),service:selectedCell.dataset.swapService};
+      document.getElementById('m6-absence-person').value=item.id;
+      document.getElementById('m6-absence-day').value=item.day;
+      document.getElementById('m6-absence-service').value=item.service;
+      document.getElementById('m6-absence-summary').textContent=shiftLabel(item.id,item.day,item.service);
+      cellActions.close();absenceDialog.showModal();
+    });
+    document.getElementById('m6-close-absence').addEventListener('click',()=>absenceDialog.close());
+    document.getElementById('m6-cancel-absence').addEventListener('click',()=>absenceDialog.close());
     document.getElementById('m6-open-exchange')?.addEventListener('click',()=>alert('Cliquez sur une affectation du tableau pour choisir le poste \u00e0 \u00e9changer.'));
     document.getElementById('m6-close-exchange').addEventListener('click',()=>exchangeDialog.close());
     document.getElementById('m6-cancel-exchange').addEventListener('click',()=>exchangeDialog.close());

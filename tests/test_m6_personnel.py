@@ -476,3 +476,143 @@ def test_echange_invalide_est_rejete_sans_modifier_le_planning(
     assert store["requests"][0]["status"] == "rejected_system"
     assert reason in store["requests"][0]["message"]
     assert store["active_plan"]["result"]["solution"]["planning"] == original["solution"]["planning"]
+
+
+
+def _declarer_absence(client, plan_id, infirmier, jour, service, motif=""):
+    return client.post("/m6/", data={
+        "action": "absence_declare", "plan_id": plan_id,
+        "infirmier": infirmier, "jour": str(jour), "service": service, "motif": motif,
+    })
+
+
+def _chercher_remplacants(client, absence_id):
+    return client.post("/m6/", data={"action": "absence_search", "absence_id": absence_id})
+
+
+def test_declaration_absence_ne_change_pas_le_planning_et_refuse_doublon(tmp_path, monkeypatch):
+    client, routes_m6, plan_id, _ = _plan_pour_echange(
+        tmp_path, monkeypatch, [(0, "matin"), (1, "soir")], [(0, "matin"), (1, "soir")],
+    )
+    before = routes_m6._lire_echanges()["active_plan"]["result"]["solution"]["planning"]
+    assert _declarer_absence(client, plan_id, "A", 0, "matin", "Maladie").status_code == 302
+    store = routes_m6._lire_echanges()
+    absence = store["absences"][0]
+    assert absence["status"] == "declared"
+    assert absence["reason"] == "Maladie"
+    assert store["active_plan"]["result"]["solution"]["planning"] == before
+    assert _declarer_absence(client, plan_id, "A", 0, "matin").status_code == 200
+    assert len(routes_m6._lire_echanges()["absences"]) == 1
+
+
+def test_recherche_remplacant_compatible_classe_et_sans_mutation_avant_confirmation(tmp_path, monkeypatch):
+    client, routes_m6, plan_id, _ = _plan_pour_echange(
+        tmp_path, monkeypatch, [(0, "matin"), (1, "soir")], [(0, "matin"), (1, "soir")],
+    )
+    _declarer_absence(client, plan_id, "A", 0, "matin")
+    store = routes_m6._lire_echanges()
+    absence_id = store["absences"][0]["id"]
+    before = store["active_plan"]["result"]["solution"]["planning"]
+    assert _chercher_remplacants(client, absence_id).status_code == 302
+    store = routes_m6._lire_echanges()
+    absence = store["absences"][0]
+    assert absence["status"] == "pending"
+    assert absence["candidates"][0]["id"] == "B"
+    assert absence["candidates"][0]["status"] == "compatible"
+    assert store["active_plan"]["result"]["solution"]["planning"] == before
+    page = client.get("/m6/?absence=" + absence_id).get_data(as_text=True)
+    assert "Gestion des absences" in page
+    assert "Confirmer le remplacement" in page
+    assert "Bilel Bravo" in page
+
+
+def test_recherche_refuse_candidat_deja_affecte_ce_jour(tmp_path, monkeypatch):
+    client, routes_m6, plan_id, _ = _plan_pour_echange(
+        tmp_path, monkeypatch, [(0, "matin"), (0, "soir")], [(0, "matin"), (0, "soir")],
+    )
+    _declarer_absence(client, plan_id, "A", 0, "matin")
+    absence_id = routes_m6._lire_echanges()["absences"][0]["id"]
+    _chercher_remplacants(client, absence_id)
+    absence = routes_m6._lire_echanges()["absences"][0]
+    candidat = next(c for c in absence["candidates"] if c["id"] == "B")
+    assert candidat["status"] == "incompatible"
+    assert "d\u00e9j\u00e0 une affectation" in candidat["reason"]
+    assert absence["status"] == "no_candidate"
+    assert "sous-effectif" in absence["message"]
+
+
+def test_recherche_refuse_depassement_heures_et_repos_apres_nuit(tmp_path, monkeypatch):
+    client, routes_m6, plan_id, _ = _plan_pour_echange(
+        tmp_path, monkeypatch, [(0, "matin"), (1, "soir")], [(0, "matin"), (1, "soir")],
+        max_heures={"B": 8},
+    )
+    _declarer_absence(client, plan_id, "A", 0, "matin")
+    absence_id = routes_m6._lire_echanges()["absences"][-1]["id"]
+    _chercher_remplacants(client, absence_id)
+    candidats = routes_m6._lire_echanges()["absences"][-1]["candidates"]
+    assert next(c for c in candidats if c["id"] == "B")["reason"] == "D\u00e9passe le maximum d'heures contractuelles cette semaine."
+
+    client, routes_m6, plan_id, _ = _plan_pour_echange(
+        tmp_path, monkeypatch, [(1, "matin"), (0, "nuit")], [(1, "matin"), (0, "nuit")],
+    )
+    _declarer_absence(client, plan_id, "A", 1, "matin")
+    absence_id = routes_m6._lire_echanges()["absences"][-1]["id"]
+    _chercher_remplacants(client, absence_id)
+    candidats = routes_m6._lire_echanges()["absences"][-1]["candidates"]
+    assert "repos obligatoire apr\u00e8s une nuit" in next(c for c in candidats if c["id"] == "B")["reason"]
+
+
+def test_confirmation_remplacement_met_a_jour_planning_statistiques_et_historique(tmp_path, monkeypatch):
+    client, routes_m6, plan_id, original = _plan_pour_echange(
+        tmp_path, monkeypatch, [(0, "matin"), (1, "soir")], [(0, "matin"), (1, "soir")],
+    )
+    _declarer_absence(client, plan_id, "A", 0, "matin", "Maladie")
+    absence_id = routes_m6._lire_echanges()["absences"][0]["id"]
+    _chercher_remplacants(client, absence_id)
+    reponse = client.post("/m6/", data={
+        "action": "absence_confirm", "absence_id": absence_id, "candidat_id": "B", "plan_id": plan_id,
+    })
+    assert reponse.status_code == 302
+    store = routes_m6._lire_echanges()
+    absence = store["absences"][0]
+    assert absence["status"] == "confirmed"
+    assert absence["replacement_id"] == "B"
+    assert absence["reason"] == "Maladie"
+    assert store["active_plan"]["id"] != plan_id
+    solution = store["active_plan"]["result"]["solution"]
+    planning = {line["infirmier"]: line["jours"] for line in solution["planning"]}
+    assert planning["A"][0] is None and planning["B"][0] == "matin"
+    assert solution["heures_par_infirmier"]["B"] == 16.0
+    assert solution["nuits_par_infirmier"] == original["solution"]["nuits_par_infirmier"]
+    assert routes_m6._lire_echanges()["absences"][0]["events"][-1]["status"] == "confirmed"
+    assert "Bilel Bravo" in client.get("/m6/").get_data(as_text=True)
+
+
+def test_annulation_absence_conserve_historique_sans_changer_planning(tmp_path, monkeypatch):
+    client, routes_m6, plan_id, _ = _plan_pour_echange(
+        tmp_path, monkeypatch, [(0, "matin"), (1, "soir")], [(0, "matin"), (1, "soir")],
+    )
+    before = routes_m6._lire_echanges()["active_plan"]["result"]["solution"]["planning"]
+    _declarer_absence(client, plan_id, "A", 0, "matin")
+    absence_id = routes_m6._lire_echanges()["absences"][0]["id"]
+    assert client.post("/m6/", data={"action": "absence_cancel", "absence_id": absence_id}).status_code == 302
+    store = routes_m6._lire_echanges()
+    assert store["absences"][0]["status"] == "cancelled"
+    assert store["absences"][0]["events"][-1]["status"] == "cancelled"
+    assert store["active_plan"]["result"]["solution"]["planning"] == before
+
+
+
+def test_recherche_identifie_un_candidat_indisponible(tmp_path, monkeypatch):
+    client, routes_m6, plan_id, _ = _plan_pour_echange(
+        tmp_path, monkeypatch, [(0, "matin"), (1, "soir")], [(0, "matin"), (1, "soir")],
+        indisponibilites={"B": [0]},
+    )
+    _declarer_absence(client, plan_id, "A", 0, "matin")
+    absence_id = routes_m6._lire_echanges()["absences"][-1]["id"]
+    _chercher_remplacants(client, absence_id)
+    absence = routes_m6._lire_echanges()["absences"][-1]
+    candidat = next(candidate for candidate in absence["candidates"] if candidate["id"] == "B")
+    assert candidat["status"] == "unavailable"
+    assert "indisponible" in candidat["reason"]
+    assert absence["status"] == "no_candidate"
