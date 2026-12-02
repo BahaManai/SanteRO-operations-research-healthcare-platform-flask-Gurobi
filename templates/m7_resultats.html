@@ -4,6 +4,7 @@
 
 {% block extra_css %}
 <link rel="stylesheet" href="{{ url_for('static', filename='css/hospital-map.css') }}">
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.7.2/css/all.min.css">
 <style>
     .m7-panel { background: #fff; border: 1px solid #e2e8f0; border-radius: 14px; padding: 1.25rem; margin-bottom: 1.15rem; box-shadow: 0 1px 3px rgba(15,23,42,.04); }
     .m7-panel h2 { font-size: 1.12rem; color: #0f172a; margin-bottom: .45rem; font-weight: 750; }
@@ -90,17 +91,17 @@
                 <p>{{ nb_patients }} patient(s) analysé(s) · {{ nb_lits }} lit(s) · Horizon {{ horizon }} jour(s) · Résolu en {{ "%.4f"|format(result.temps) }} s</p>
             </div>
             <div class="m7-quick-actions">
-                <a class="m7-btn m7-btn-outline" href="{{ url_for('m7.page_m7') }}">📊 Tableau de Bord</a>
-                <a class="m7-btn m7-btn-navy" href="{{ url_for('m7.page_hopital_plan_m7') }}">🏥 Visualiser l'Hôpital</a>
-                <a class="m7-btn m7-btn-primary" href="{{ url_for('m7.page_affectation_m7') }}">🚑 Nouvelle Affectation</a>
+                <a class="m7-btn m7-btn-outline" href="{{ url_for('m7.page_m7') }}"><i class="fa-solid fa-chart-line" aria-hidden="true"></i> Tableau de Bord</a>
+                <a class="m7-btn m7-btn-navy" href="{{ url_for('m7.page_hopital_plan_m7') }}"><i class="fa-solid fa-hospital" aria-hidden="true"></i> Visualiser l'Hôpital</a>
+                <a class="m7-btn m7-btn-primary" href="{{ url_for('m7.page_affectation_m7') }}"><i class="fa-solid fa-truck-medical" aria-hidden="true"></i> Nouvelle Affectation</a>
                 <form method="post" action="{{ url_for('m7.page_affectation_m7') }}" style="display:inline;">
                     <input type="hidden" name="action" value="edit">
                     <input type="hidden" name="scenario_state_json" value="{{ scenario_state_json }}">
-                    <button type="submit" class="m7-btn m7-btn-outline">✎ Modifier les entrées</button>
+                    <button type="submit" class="m7-btn m7-btn-outline"><i class="fa-solid fa-pen-to-square" aria-hidden="true"></i> Modifier les entrées</button>
                 </form>
-                <button type="button" class="m7-btn m7-btn-outline" id="export-csv-btn">⬇ CSV</button>
-                <button type="button" class="m7-btn m7-btn-outline" id="export-json-btn">⬇ JSON</button>
-                <button type="button" class="m7-btn m7-btn-outline" onclick="window.print()">🖨 Imprimer</button>
+                <button type="button" class="m7-btn m7-btn-outline" id="export-csv-btn"><i class="fa-solid fa-download" aria-hidden="true"></i> CSV</button>
+                <button type="button" class="m7-btn m7-btn-outline" id="export-json-btn"><i class="fa-solid fa-download" aria-hidden="true"></i> JSON</button>
+                <button type="button" class="m7-btn m7-btn-outline" onclick="window.print()"><i class="fa-solid fa-print" aria-hidden="true"></i> Imprimer</button>
             </div>
         </div>
     </header>
@@ -108,7 +109,7 @@
     {% if saved_confirmation %}
     <div class="m7-saved-banner" role="status">
         <div>
-            <strong>✓ Admission d'urgence synchronisée dans l'hôpital</strong>
+            <strong><i class="fa-solid fa-circle-check" aria-hidden="true"></i> Admission d'urgence synchronisée dans l'hôpital</strong>
             <div style="font-size:.86rem; margin-top:.15rem;">{{ saved_confirmation }}</div>
         </div>
         <a class="m7-btn m7-btn-primary" href="{{ url_for('m7.page_hopital_plan_m7') }}">Inspecter sur le plan interactif →</a>
@@ -118,7 +119,7 @@
     {% if waiting_recorded_notice %}
     <div class="m7-saved-banner" role="status" style="background:#fffbeb; border-color:#fcd34d; color:#92400e;">
         <div>
-            <strong>⏳ Mise en liste d'attente enregistrée dans l'hôpital</strong>
+            <strong><i class="fa-regular fa-clock" aria-hidden="true"></i> Mise en liste d'attente enregistrée dans l'hôpital</strong>
             <div style="font-size:.86rem; margin-top:.15rem;">{{ waiting_recorded_notice }}</div>
         </div>
         <a class="m7-btn m7-btn-outline" href="{{ url_for('m7.page_hopital_plan_m7') }}">Voir la liste d'attente sur le plan →</a>
@@ -155,7 +156,7 @@
                     <div><strong>{{ ((init_occ.count / denom_beds) * 100)|round(1) }}%</strong> occ. initiale</div>
                 </div>
             </div>
-            <div style="font-size:1.35rem; font-weight:800; color:#0d9488; text-align:center;">➔</div>
+            <div style="font-size:1.35rem; font-weight:800; color:#0d9488; text-align:center;"><i class="fa-solid fa-arrow-right" aria-hidden="true"></i></div>
             <div class="m7-ba-card after">
                 <div class="m7-ba-title">Après Optimisation</div>
                 <div class="m7-ba-metrics">
@@ -206,7 +207,7 @@
     <section class="m7-whatif-bar" aria-label="Simulation de crise What-If">
         <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:.5rem;">
             <div>
-                <strong style="font-size:.95rem; color:#0f172a;">🧪 Simulation de Résilience en Direct (What-If)</strong>
+                <strong style="font-size:.95rem; color:#0f172a;"><i class="fa-solid fa-flask" aria-hidden="true"></i> Simulation de Résilience en Direct (What-If)</strong>
                 <span style="font-size:.82rem; color:#475569; margin-left:.45rem;">Injectez une perturbation opérationnelle et mesurez la réallocation optimale.</span>
             </div>
         </div>
@@ -219,7 +220,7 @@
                     <option value="{{ srv }}">{{ srv|capitalize }}</option>
                     {% endfor %}
                 </select>
-                <button type="submit" class="m7-btn m7-btn-urgent" style="padding:.35rem .7rem; font-size:.8rem;">🚨 + Urgence vitale (J1)</button>
+                <button type="submit" class="m7-btn m7-btn-urgent" style="padding:.35rem .7rem; font-size:.8rem;"><i class="fa-solid fa-triangle-exclamation" aria-hidden="true"></i> + Urgence vitale (J1)</button>
             </form>
 
             {% if available_bed_ids %}
@@ -231,14 +232,14 @@
                     <option value="{{ bid }}">Lit {{ bid }}</option>
                     {% endfor %}
                 </select>
-                <button type="submit" class="m7-btn m7-btn-outline" style="padding:.35rem .7rem; font-size:.8rem;">🔧 Simuler panne de lit</button>
+                <button type="submit" class="m7-btn m7-btn-outline" style="padding:.35rem .7rem; font-size:.8rem;"><i class="fa-solid fa-screwdriver-wrench" aria-hidden="true"></i> Simuler panne de lit</button>
             </form>
             {% endif %}
 
             <form method="post" action="{{ url_for('m7.simuler_crise_what_if') }}" class="m7-whatif-form">
                 <input type="hidden" name="scenario_state_json" value="{{ scenario_state_json }}">
                 <input type="hidden" name="crisis_type" value="penurie_soins">
-                <button type="submit" class="m7-btn m7-btn-outline" style="padding:.35rem .7rem; font-size:.8rem;">👩‍⚕️ Pénurie personnel M6 (-40%)</button>
+                <button type="submit" class="m7-btn m7-btn-outline" style="padding:.35rem .7rem; font-size:.8rem;"><i class="fa-solid fa-user-doctor" aria-hidden="true"></i> Pénurie personnel M6 (-40%)</button>
             </form>
         </div>
 

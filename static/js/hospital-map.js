@@ -11,14 +11,14 @@
     const hasGSAP = () => typeof window.gsap !== "undefined";
 
     const DEPT_LABELS = {
-        cardiologie: { label: "Cardiologie", icon: "♥", station: "Poste Soins Cardio A1" },
-        pneumologie: { label: "Pneumologie", icon: "🫁", station: "Poste Pneumo A2" },
-        reanimation: { label: "Réanimation (ICU)", icon: "⚡", station: "Centrale Monitoring Réa" },
-        urgences: { label: "Urgences (UHCD)", icon: "✚", station: "Accueil & Triage Urgences" },
-        chirurgie: { label: "Chirurgie", icon: "✂", station: "Poste Post-Opératoire C1" },
-        infectiologie: { label: "Infectiologie", icon: "🛡", station: "Sas Pression Négative C2" },
-        pediatrie: { label: "Pédiatrie", icon: "★", station: "Poste Pédiatrique D1" },
-        neurologie: { label: "Neurologie", icon: "◈", station: "Unité Neuro-Vasculaire" }
+        cardiologie: { label: "Cardiologie", icon: "fa-solid fa-heart-pulse", station: "Poste Soins Cardio A1" },
+        pneumologie: { label: "Pneumologie", icon: "fa-solid fa-lungs", station: "Poste Pneumo A2" },
+        reanimation: { label: "Réanimation (ICU)", icon: "fa-solid fa-bolt", station: "Centrale Monitoring Réa" },
+        urgences: { label: "Urgences (UHCD)", icon: "fa-solid fa-truck-medical", station: "Accueil & Triage Urgences" },
+        chirurgie: { label: "Chirurgie", icon: "fa-solid fa-scissors", station: "Poste Post-Opératoire C1" },
+        infectiologie: { label: "Infectiologie", icon: "fa-solid fa-shield-virus", station: "Sas Pression Négative C2" },
+        pediatrie: { label: "Pédiatrie", icon: "fa-solid fa-child", station: "Poste Pédiatrique D1" },
+        neurologie: { label: "Neurologie", icon: "fa-solid fa-brain", station: "Unité Neuro-Vasculaire" }
     };
 
     function formatDeptName(key) {
@@ -203,7 +203,7 @@
                     deptMap.set(srvKey, {
                         key: srvKey,
                         name: formatDeptName(srvKey),
-                        icon: DEPT_LABELS[srvKey]?.icon || "✚",
+                        icon: DEPT_LABELS[srvKey]?.icon || "fa-solid fa-hospital",
                         station: DEPT_LABELS[srvKey]?.station || `Poste Infirmier ${formatDeptName(srvKey)}`,
                         wing: bed.bloc || "Aile Principale",
                         beds: [],
@@ -385,7 +385,7 @@
                 const active = state.selectedDepartment === d.key ? "is-active" : "";
                 html += `
                     <button type="button" class="m7-dept-chip ${active}" data-jump-dept="${d.key}">
-                        <span>${d.icon} ${d.name}</span>
+                        <span><i class="${d.icon}" aria-hidden="true"></i> ${d.name}</span>
                         <span class="m7-dept-chip-pct">${d.available}/${d.total} libres · ${d.occupancyPct}%</span>
                     </button>
                 `;
@@ -412,7 +412,7 @@
 
                     let shortTag = "Libre";
                     if (eff.code === "occupied") shortTag = eff.patientName ? eff.patientName.split(" ")[0] : "Occupé";
-                    else if (eff.code === "reserved") shortTag = `★ ${eff.patientId}`;
+                    else if (eff.code === "reserved") shortTag = `${eff.patientId}`;
                     else if (eff.code === "unavailable") shortTag = "Maint.";
                     else if (eff.code === "blocked-iso") shortTag = "Isol.";
 
@@ -450,7 +450,7 @@
                     <div class="m7-dept-header">
                         <div>
                             <div class="m7-dept-name">
-                                <span>${dept.icon}</span>
+                                <span><i class="${dept.icon}" aria-hidden="true"></i></span>
                                 <span>${dept.name}</span>
                             </div>
                             <span class="m7-dept-wing-tag">${dept.wing} · ${dept.station}</span>
@@ -461,9 +461,9 @@
                         <div class="m7-dept-mini-fill" style="width:${Math.min(100, dept.occupancyPct)}%; background:${dept.occupancyPct >= 85 ? '#e11d48' : (dept.occupancyPct >= 60 ? '#d97706' : '#0d9488')};"></div>
                     </div>
                     <div style="display:flex; justify-content:space-between; font-size:0.73rem; color:#475569; margin-bottom:0.6rem; font-weight:600;">
-                        <span>🟢 ${dept.available} libre(s)</span>
-                        <span>🔵 ${dept.occupied} occupé(s)</span>
-                        <span>⚪ ${dept.unavailable} maint.</span>
+                        <span><i class="fa-solid fa-check" aria-hidden="true"></i> ${dept.available} libre(s)</span>
+                        <span><i class="fa-solid fa-bed" aria-hidden="true"></i> ${dept.occupied} occupé(s)</span>
+                        <span><i class="fa-solid fa-screwdriver-wrench" aria-hidden="true"></i> ${dept.unavailable} maint.</span>
                     </div>
                     <div class="m7-dept-rooms">
                         ${roomsHtml}
@@ -474,6 +474,27 @@
 
         function renderArchitecturalMap(departments, animateEntrance = false) {
             if (!els.topWings || !els.bottomWings) return;
+            if (departments.length === 0) {
+                els.topWings.innerHTML = `
+                    <div class="m7-empty-hospital-state">
+                        <div style="font-size:2rem; margin-bottom:0.4rem;"><i class="fa-solid fa-hospital" aria-hidden="true"></i></div>
+                        <strong style="font-size:1.02rem; color:#0f172a; display:block;">Aucune donnée d'hôpital configurée (0 bloc · 0 lit)</strong>
+                        <p style="font-size:0.86rem; color:#475569; max-width:560px; margin:0.35rem auto 0.9rem;">
+                            Saisissez manuellement vos blocs, chambres et lits via le formulaire dédié, ou importez directement un fichier <strong>.json</strong> ou <strong>.csv</strong>.
+                        </p>
+                        <div style="display:inline-flex; gap:0.55rem; flex-wrap:wrap; justify-content:center;">
+                            <button type="button" class="m7-btn m7-btn-primary" onclick="document.getElementById('m7-open-hospital-editor')?.click()">
+                                <i class="fa-solid fa-pen-to-square" aria-hidden="true"></i> Saisir manuellement l'hôpital
+                            </button>
+                            <button type="button" class="m7-btn m7-btn-navy" onclick="document.getElementById('m7-open-hospital-import')?.click()">
+                                <i class="fa-solid fa-file-import" aria-hidden="true"></i> Importer un fichier JSON / CSV
+                            </button>
+                        </div>
+                    </div>
+                `;
+                els.bottomWings.innerHTML = "";
+                return;
+            }
             const midpoint = Math.ceil(departments.length / 2);
             const northDepts = departments.slice(0, midpoint);
             const southDepts = departments.slice(midpoint);
@@ -499,12 +520,21 @@
 
         function renderDepartmentChartsAndComparison(departments) {
             if (els.deptBars) {
+                if (departments.length === 0) {
+                    const cfgUrl = `${window.M7_BOOT_DATA.hopitalPlanUrl || '/m7/hopital-plan'}?config=1`;
+                    els.deptBars.innerHTML = `
+                        <div style="padding:1.1rem; border:1px dashed #cbd5e1; border-radius:10px; background:#f8fafc; font-size:0.85rem; color:#475569;">
+                            Aucun service configuré pour le moment.
+                            <a href="${cfgUrl}" style="color:#0d9488; font-weight:700; margin-left:0.35rem;">Saisir ou importer les données de l'hôpital →</a>
+                        </div>
+                    `;
+                } else {
                 els.deptBars.innerHTML = departments.map((d) => {
                     const barColor = d.occupancyPct >= 85 ? "#e11d48" : (d.occupancyPct >= 60 ? "#d97706" : "#0d9488");
                     return `
                         <div class="m7-dept-bar-item" data-jump-dept="${d.key}">
                             <div class="m7-dept-bar-head">
-                                <strong>${d.icon} ${d.name}</strong>
+                                <strong><i class="${d.icon}" aria-hidden="true"></i> ${d.name}</strong>
                                 <span style="color:#475569; font-weight:600;">
                                     ${d.occupied} occ. · <span style="color:#059669;">${d.available} libres</span> / ${d.total} lits (${d.occupancyPct}%)
                                 </span>
@@ -524,15 +554,19 @@
                         window.gsap.to(bar, { width: w, duration: 0.65, ease: "power2.out" });
                     }
                 });
+                }
             }
 
             if (els.deptTableBody) {
+                if (departments.length === 0) {
+                    els.deptTableBody.innerHTML = `<tr><td colspan="7" style="text-align:center; color:#64748b; padding:1rem;">Aucun lit enregistré dans l'hôpital.</td></tr>`;
+                } else {
                 els.deptTableBody.innerHTML = departments.map((d) => {
                     const isoBeds = d.beds.filter((b) => b.isolation).length;
                     const eqCount = d.beds.reduce((s, b) => s + (b.equipment ? b.equipment.length : 0), 0);
                     return `
                         <tr data-jump-dept="${d.key}" style="cursor:pointer;">
-                            <td><strong>${d.icon} ${d.name}</strong></td>
+                            <td><strong><i class="${d.icon}" aria-hidden="true"></i> ${d.name}</strong></td>
                             <td>${d.total}</td>
                             <td>${d.occupied}</td>
                             <td style="color:#047857; font-weight:700;">${d.available}</td>
@@ -542,6 +576,7 @@
                         </tr>
                     `;
                 }).join("");
+                }
             }
         }
 
@@ -554,7 +589,7 @@
                 const isCrit = Number(p.urgency || 0) >= 8;
                 alerts.push({
                     severity: isCrit ? "critical" : "warn",
-                    text: `⏳ ${p.nom || p.id} (Urgence ${p.urgency}/10, ${formatDeptName(p.service)}) en liste d'attente — ${p.motif_attente || "En attente d'un lit compatible."}`
+                    text: `${p.nom || p.id} (Urgence ${p.urgency}/10, ${formatDeptName(p.service)}) en liste d'attente — ${p.motif_attente || "En attente d'un lit compatible."}`
                 });
             }
 
@@ -592,7 +627,7 @@
             if (alerts.length === 0) {
                 els.alertsList.innerHTML = `
                     <div class="m7-alert-item ok">
-                        <span>✓</span>
+                        <span><i class="fa-solid fa-circle-check" aria-hidden="true"></i></span>
                         <div>Aucune alerte critique. Tous les services disposent d'une marge de sécurité opérationnelle.</div>
                     </div>
                 `;
@@ -609,12 +644,12 @@
 
         function renderBreadcrumbs(departments) {
             if (!els.breadcrumbs) return;
-            const parts = [`<button type="button" class="m7-crumb-btn" data-crumb-reset="1">🏥 Vue Globale Hôpital</button>`];
+            const parts = [`<button type="button" class="m7-crumb-btn" data-crumb-reset="1"><i class="fa-solid fa-hospital" aria-hidden="true"></i> Vue Globale Hôpital</button>`];
             if (state.selectedDepartment) {
                 const d = departments.find((x) => x.key === state.selectedDepartment);
                 if (d) {
                     parts.push(`<span>/</span>`);
-                    parts.push(`<button type="button" class="m7-crumb-btn ${!state.selectedRoom && !state.selectedBed ? 'm7-crumb-current' : ''}" data-jump-dept="${d.key}">${d.icon} ${d.name}</button>`);
+                    parts.push(`<button type="button" class="m7-crumb-btn ${!state.selectedRoom && !state.selectedBed ? 'm7-crumb-current' : ''}" data-jump-dept="${d.key}"><i class="${d.icon}" aria-hidden="true"></i> ${d.name}</button>`);
                 }
             }
             if (state.selectedRoom) {
@@ -773,7 +808,7 @@
                 .filter((b) => b.effective.code === "occupied" || b.effective.code === "reserved")
                 .map((b) => `
                     <div class="m7-kv-row">
-                        <span>🛏️ <strong>${b.id}</strong> (Ch. ${b.room_id})</span>
+                        <span><i class="fa-solid fa-bed" aria-hidden="true"></i> <strong>${b.id}</strong> (Ch. ${b.room_id})</span>
                         <strong>${b.effective.patientName || "Occupé"}</strong>
                     </div>
                 `).join("") || `<p style="font-size:0.82rem; color:#64748b;">Aucun patient actuellement hospitalisé dans ce service.</p>`;
@@ -781,7 +816,7 @@
             const waitingHtml = dept.waitingPatients.length
                 ? dept.waitingPatients.map((p) => `
                     <div class="m7-kv-row">
-                        <span>⏳ ${p.nom || p.id} (Urgence ${p.urgency}/10)</span>
+                        <span><i class="fa-regular fa-clock" aria-hidden="true"></i> ${p.nom || p.id} (Urgence ${p.urgency}/10)</span>
                         <strong>Séjour ${p.stay_duration} j</strong>
                     </div>
                 `).join("")
@@ -789,7 +824,7 @@
 
             openDrawer(
                 `Service Médical · ${dept.wing}`,
-                `${dept.icon} ${dept.name}`,
+                dept.name,
                 `
                 <div class="m7-drawer-stat-grid">
                     <div class="m7-drawer-stat"><span>Capacité Totale</span><strong>${dept.total} lits (${dept.rooms.length} ch.)</strong></div>
@@ -834,13 +869,13 @@
             const occupantsHtml = room.beds.map((b) => `
                 <div class="m7-kv-row" style="align-items:center;">
                     <span><strong>${b.id}</strong> · Soins niv. ${b.care_level}</span>
-                    <strong>${b.effective.patientName || "🟢 Libre"}</strong>
+                    <strong>${b.effective.patientName || '<i class="fa-solid fa-check" aria-hidden="true"></i> Libre'}</strong>
                 </div>
             `).join("");
 
             openDrawer(
                 `Chambre Hospitalière · ${dept.name}`,
-                `🚪 Chambre ${room.id}`,
+                `Chambre ${room.id}`,
                 `
                 <div class="m7-drawer-stat-grid">
                     <div class="m7-drawer-stat"><span>Type de chambre</span><strong>${room.roomType}</strong></div>
@@ -851,7 +886,7 @@
                 <div class="m7-drawer-section">
                     <h4>Caractéristiques cliniques & Isolement</h4>
                     <div class="m7-kv-list">
-                        <div class="m7-kv-row"><span>Statut d'isolement</span><strong>${room.isolationActive ? "🟣 Isolement actif (Chambre privatisée)" : (room.isolationCapable ? "🛡 Chambre équipée isolement" : "Standard")}</strong></div>
+                        <div class="m7-kv-row"><span>Statut d'isolement</span><strong>${room.isolationActive ? '<i class="fa-solid fa-shield-virus" aria-hidden="true"></i> Isolement actif (Chambre privatisée)' : (room.isolationCapable ? '<i class="fa-solid fa-shield-halved" aria-hidden="true"></i> Chambre équipée isolement' : "Standard")}</strong></div>
                         <div class="m7-kv-row"><span>Équipements installés</span><strong>${room.equipments.length ? room.equipments.join(", ") : "Standard hôtelier"}</strong></div>
                         <div class="m7-kv-row"><span>Aile / Bloc</span><strong>${room.wing}</strong></div>
                     </div>
@@ -904,25 +939,36 @@
             if (eff.code === "available") {
                 actionButtons = `
                     <a class="m7-btn m7-btn-primary" href="${window.M7_BOOT_DATA.affectationUrl || '/m7/affectation'}?choix=urgence&service=${encodeURIComponent(dept.key)}&lit=${encodeURIComponent(bed.id)}">
-                        ⚡ Affecter un patient à ${bed.id} (Page 2)
+                        <i class="fa-solid fa-bolt" aria-hidden="true"></i> Affecter un patient à ${bed.id} (Page 2)
                     </a>
                     <button type="button" class="m7-btn m7-btn-outline" data-change-bed-state="${bed.id}" data-target-state="maintenance">
-                        🔧 Maintenance
+                        <i class="fa-solid fa-screwdriver-wrench" aria-hidden="true"></i> Maintenance
                     </button>
                 `;
             } else if (eff.code === "occupied") {
                 actionButtons = `
                     <button type="button" class="m7-btn m7-btn-outline" data-change-bed-state="${bed.id}" data-target-state="free">
-                        ✓ Sortie patient (Libérer ${bed.id})
+                        <i class="fa-solid fa-circle-check" aria-hidden="true"></i> Sortie patient (Libérer ${bed.id})
                     </button>
                 `;
             } else if (eff.code === "unavailable") {
                 actionButtons = `
                     <button type="button" class="m7-btn m7-btn-primary" data-change-bed-state="${bed.id}" data-target-state="free">
-                        ✓ Réouvrir le lit ${bed.id}
+                        <i class="fa-solid fa-circle-check" aria-hidden="true"></i> Réouvrir le lit ${bed.id}
                     </button>
                 `;
             }
+
+            const matchedBloc = (state.hospital.blocs || []).find((bl) => bl.nom === bed.bloc)
+                || (state.hospital.blocs || []).find((bl) => (bl.services || []).includes(bed.service));
+            const blocServicesSet = new Set(
+                (matchedBloc?.services || []).map((s) => String(s).trim().toLowerCase()).filter(Boolean)
+            );
+            if (bed.service) blocServicesSet.add(String(bed.service).trim().toLowerCase());
+            const blocServiceOptions = Array.from(blocServicesSet).map((srv) => {
+                const lbl = srv.charAt(0).toUpperCase() + srv.slice(1);
+                return `<option value="${srv}" ${srv === String(bed.service || "").toLowerCase() ? "selected" : ""}>${lbl}</option>`;
+            }).join("");
 
             const inlineEditForm = `
                 <div class="m7-drawer-section">
@@ -931,7 +977,11 @@
                         <input type="hidden" name="bed_id" value="${bed.id}">
                         <div style="display:grid; grid-template-columns:1fr 1fr; gap:0.5rem;">
                             <label>Chambre<input name="room_id" value="${bed.room_id || ''}" style="width:100%; padding:0.35rem; border:1px solid #cbd5e1; border-radius:6px;"></label>
-                            <label>Service<input name="service" value="${bed.service || ''}" style="width:100%; padding:0.35rem; border:1px solid #cbd5e1; border-radius:6px;"></label>
+                            <label>Service du bloc
+                                <select name="service" style="width:100%; padding:0.35rem; border:1px solid #cbd5e1; border-radius:6px;">
+                                    ${blocServiceOptions}
+                                </select>
+                            </label>
                         </div>
                         <div style="display:grid; grid-template-columns:1fr 1fr 1fr; gap:0.5rem;">
                             <label>Soins max
@@ -951,19 +1001,19 @@
                         </div>
                         <label>Équipements (virgules)<input name="equipment" value="${(bed.equipment || []).join(',')}" style="width:100%; padding:0.35rem; border:1px solid #cbd5e1; border-radius:6px;"></label>
                         <div style="display:flex; gap:0.45rem; justify-content:space-between; margin-top:0.2rem;">
-                            <button type="submit" class="m7-btn m7-btn-outline" style="flex:1; justify-content:center;">💾 Enregistrer les modifications</button>
+                            <button type="submit" class="m7-btn m7-btn-outline" style="flex:1; justify-content:center;"><i class="fa-solid fa-floppy-disk" aria-hidden="true"></i> Enregistrer les modifications</button>
                         </div>
                     </form>
                     <form method="post" action="/m7/hopital/supprimer-lit" style="margin-top:0.4rem;">
                         <input type="hidden" name="bed_id" value="${bed.id}">
-                        <button type="submit" class="m7-btn m7-btn-outline" style="width:100%; justify-content:center; color:#be123c; border-color:#fecdd3;">🗑 Supprimer le lit ${bed.id}</button>
+                        <button type="submit" class="m7-btn m7-btn-outline" style="width:100%; justify-content:center; color:#be123c; border-color:#fecdd3;"><i class="fa-solid fa-trash" aria-hidden="true"></i> Supprimer le lit ${bed.id}</button>
                     </form>
                 </div>
             `;
 
             openDrawer(
                 `Unité de Lit Hospitalier · ${bed.hospital_id || "CHR-Nord"}`,
-                `🛏️ Lit ${bed.id}`,
+                `Lit ${bed.id}`,
                 `
                 <div class="m7-drawer-stat-grid">
                     <div class="m7-drawer-stat"><span>Statut actuel</span><strong>${eff.label}</strong></div>
@@ -1033,7 +1083,7 @@
                             els.allocationBanner.innerHTML = `
                                 <div class="m7-allocation-head" style="margin-bottom:0;">
                                     <div>
-                                        <strong style="font-size:0.94rem; color:#0f172a;">✓ Aucun patient n'est actuellement en liste d'attente (0)</strong>
+                                        <strong style="font-size:0.94rem; color:#0f172a;"><i class="fa-solid fa-circle-check" aria-hidden="true"></i> Aucun patient n'est actuellement en liste d'attente (0)</strong>
                                         <div style="font-size:0.83rem; color:#475569; margin-top:0.2rem;">
                                             Lorsqu'une affectation en <strong>Page 2 (Urgence ou Planification)</strong> ne trouve pas de lit disponible, le patient est automatiquement placé en attente ici et Gurobi pourra le réaffecter dès qu'un lit se libère.
                                         </div>
@@ -1070,7 +1120,7 @@
             } finally {
                 if (btn) {
                     btn.disabled = false;
-                    btn.textContent = "⚡ Simuler l'allocation optimale (Gurobi)";
+                    btn.innerHTML = '<i class="fa-solid fa-bolt" aria-hidden="true"></i> Simuler l’allocation optimale (Gurobi)';
                 }
             }
         }
@@ -1087,14 +1137,14 @@
                 <div class="m7-allocation-head">
                     <div>
                         <strong style="font-size:0.95rem; color:#0f172a;">
-                            ${committed ? "✅ Nouvelles affectations enregistrées dans l'hôpital" : "✨ Prévisualisation de l'Optimisation Mathématique Gurobi sur la Carte"}
+                            ${committed ? '<i class="fa-solid fa-circle-check" aria-hidden="true"></i> Nouvelles affectations enregistrées dans l’hôpital' : '<i class="fa-solid fa-wand-magic-sparkles" aria-hidden="true"></i> Prévisualisation de l’optimisation mathématique Gurobi sur la carte'}
                         </strong>
                         <span style="font-size:0.8rem; color:#475569; margin-left:0.5rem;">
                             Résolu en ${(result?.temps || 0).toFixed(4)} s · Statut : ${result?.statut || "optimal"}
                         </span>
                     </div>
                     <div style="display:flex; gap:0.45rem; flex-wrap:wrap;">
-                        ${!committed && ba.after.new_assignments > 0 ? `<button type="button" class="m7-btn m7-btn-primary" id="m7-commit-opt-btn">✓ Confirmer & Enregistrer ces ${ba.after.new_assignments} affectations</button>` : ""}
+                        ${!committed && ba.after.new_assignments > 0 ? `<button type="button" class="m7-btn m7-btn-primary" id="m7-commit-opt-btn"><i class="fa-solid fa-circle-check" aria-hidden="true"></i> Confirmer & Enregistrer ces ${ba.after.new_assignments} affectations</button>` : ""}
                         <button type="button" class="m7-btn m7-btn-outline" id="m7-clear-opt-preview">Fermer l'aperçu</button>
                     </div>
                 </div>
@@ -1108,7 +1158,7 @@
                             <div><strong>${ba.before.occupancy_rate_pct}%</strong> occupation</div>
                         </div>
                     </div>
-                    <div style="font-size:1.3rem; font-weight:800; color:#0d9488; text-align:center;">➔</div>
+                    <div style="font-size:1.3rem; font-weight:800; color:#0d9488; text-align:center;"><i class="fa-solid fa-arrow-right" aria-hidden="true"></i></div>
                     <div class="m7-ba-card after">
                         <div class="m7-ba-title">Après Optimisation Gurobi</div>
                         <div class="m7-ba-metrics">
@@ -1189,7 +1239,7 @@
                     if (![...prefSelect.options].some((o) => o.value === bedId)) {
                         const opt = document.createElement("option");
                         opt.value = bedId;
-                        opt.textContent = `📌 Forcer ${bedId}`;
+                        opt.textContent = `Lit ${bedId}`;
                         prefSelect.appendChild(opt);
                     }
                     prefSelect.value = bedId;

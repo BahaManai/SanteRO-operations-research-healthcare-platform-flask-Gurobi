@@ -498,10 +498,12 @@ def test_m7_page_accepts_csv_file():
 
 
 def test_m7_saved_hospital_blocks_and_emergency_assignment(tmp_path, monkeypatch):
+    import copy
     import routes.m7_routes as m7_routes
 
     temp_saved = tmp_path / "m7_hopital_saved.json"
     monkeypatch.setattr(m7_routes, "SAVED_HOSPITAL_PATH", temp_saved)
+    m7_routes.save_hospital_state(copy.deepcopy(m7_routes.DEFAULT_SAVED_HOSPITAL))
 
     client = create_app().test_client()
     # 1. Vérifier la Page 1 (/m7/ : KPIs, Vigilance, Services) et la page dédiée (/m7/hopital-plan : Plan & Config)
@@ -520,6 +522,12 @@ def test_m7_saved_hospital_blocks_and_emergency_assignment(tmp_path, monkeypatch
     assert "Bloc B".encode() in plan_page.data
     assert "Bloc C".encode() in plan_page.data
     assert b"L-REA-02" in plan_page.data
+    assert b'id="m7-open-hospital-editor"' in plan_page.data
+    assert b'<dialog class="m7-editor-dialog" id="m7-hospital-editor-modal"' in plan_page.data
+    assert b'id="m7-close-hospital-editor"' in plan_page.data
+    assert plan_page.data.index(b'<dialog class="m7-editor-dialog"') < plan_page.data.index(
+        b'id="m7-hospital-editor"'
+    ) < plan_page.data.index(b"</dialog>")
 
     # 2. Affecter un patient en urgence en se basant sur les données sauvegardées
     urg_resp = client.post(
@@ -637,13 +645,15 @@ def test_m7_add_bed_to_saved_hospital_and_what_if_crisis(tmp_path, monkeypatch):
 
 
 def test_m7_digital_twin_map_and_live_optimize_api(tmp_path, monkeypatch):
+    import copy
     import routes.m7_routes as m7_routes
 
     temp_saved = tmp_path / "m7_hopital_saved.json"
     monkeypatch.setattr(m7_routes, "SAVED_HOSPITAL_PATH", temp_saved)
+    m7_routes.save_hospital_state(copy.deepcopy(m7_routes.DEFAULT_SAVED_HOSPITAL))
     client = create_app().test_client()
 
-    # 1. Page 1 (/m7/) loads KPIs & analytics; /m7/hopital-plan loads interactive floor plan & Smart Bed Finder
+    # 1. Page 1 (/m7/) loads KPIs & analytics; /m7/hopital-plan loads full-width interactive floor plan without Smart Bed Finder
     dash_page = client.get("/m7/")
     assert dash_page.status_code == 200
     assert b"hospital-map.css" in dash_page.data
@@ -657,7 +667,7 @@ def test_m7_digital_twin_map_and_live_optimize_api(tmp_path, monkeypatch):
     assert b"hospital-map.js" in page.data
     assert b"m7-hospital-floor" in page.data
     assert b"m7-context-drawer" in page.data
-    assert b"Smart Bed Finder" in page.data
+    assert b"Smart Bed Finder" not in page.data
 
     # 2. Static assets are served properly
     css_resp = client.get("/static/css/hospital-map.css")
@@ -742,6 +752,127 @@ def test_m7_digital_twin_map_and_live_optimize_api(tmp_path, monkeypatch):
     del_bloc = client.post("/m7/hopital/supprimer-bloc", data={"bloc_id": "BLOC-E"})
     assert del_bloc.status_code == 200
     assert b"L-NEU-01" not in m7_routes.SAVED_HOSPITAL_PATH.read_bytes()
+
+
+def test_m7_hospital_manual_entry_and_json_csv_import(tmp_path, monkeypatch):
+    from io import BytesIO
+    import json
+    import routes.m7_routes as m7_routes
+
+    temp_saved = tmp_path / "m7_hopital_saved.json"
+    monkeypatch.setattr(m7_routes, "SAVED_HOSPITAL_PATH", temp_saved)
+    client = create_app().test_client()
+
+    # 1. Fresh production start has 0 hold/default data; 4-step wizard & format hints are exposed
+    fresh_state = m7_routes.load_saved_hospital()
+    assert fresh_state["nom_etablissement"] == ""
+    assert fresh_state["blocs"] == []
+    assert fresh_state["lits"] == []
+
+    plan_page = client.get("/m7/hopital-plan")
+    assert plan_page.status_code == 200
+    assert b'id="m7-wiz-step-1"' in plan_page.data
+    assert b'id="m7-wiz-step-2"' in plan_page.data
+    assert b'id="m7-wiz-step-3"' in plan_page.data
+    assert b'id="m7-wiz-step-4"' in plan_page.data
+    assert b'<select id="new-bed-service-select" name="new_bed_service"' in plan_page.data
+    assert "Précédent".encode() in plan_page.data
+    assert "Suivant".encode() in plan_page.data
+    assert "Forme attendue d'un fichier CSV".encode() in plan_page.data
+    assert "Forme attendue d'un fichier JSON".encode() in plan_page.data
+    assert client.get("/m7/hopital/modele.csv").status_code == 200
+    assert client.get("/m7/hopital/modele.json").status_code == 200
+
+    # 2. Saisie étape par étape via le wizard (avec <select name="m_bed_service_bloc">)
+    manual_resp = client.post(
+        "/m7/hopital/saisie-manuelle",
+        data={
+            "manual_hospital_name": "CHU Test Manuel",
+            "manual_save_mode": "replace",
+            "m_bloc_id": ["BLOC-1"],
+            "m_bloc_nom": ["Bloc A"],
+            "m_bloc_couleur": ["#0284c7"],
+            "m_bloc_desc": ["Pôle coeur"],
+            "m_bloc_services": ["cardiologie"],
+            "m_bed_service_bloc": ["cardiologie||Bloc A", "cardiologie||Bloc A"],
+            "m_bed_id": ["L-MAN-01", "L-MAN-02"],
+            "m_bed_room": ["CH-10", "CH-11"],
+            "m_bed_care": ["2", "3"],
+            "m_bed_iso": ["false", "true"],
+            "m_bed_eq": ["monitor", "monitor,oxygen"],
+            "m_bed_status": ["libre", "occupe"],
+            "m_bed_cost": ["7", "11"],
+        },
+    )
+    assert manual_resp.status_code == 200
+    saved_manual = m7_routes.load_saved_hospital()
+    assert saved_manual["nom_etablissement"] == "CHU Test Manuel"
+    assert [b["id"] for b in saved_manual["lits"]] == ["L-MAN-01", "L-MAN-02"]
+    assert saved_manual["lits"][0]["bloc"] == "Bloc A"
+    assert saved_manual["lits"][1]["occupied"] is True
+
+    # 3. Vider l'hôpital : revient à un état 100% vierge
+    clear_resp = client.post("/m7/hopital/vider")
+    assert clear_resp.status_code == 200
+    cleared = m7_routes.load_saved_hospital()
+    assert cleared["nom_etablissement"] == ""
+    assert cleared["lits"] == []
+    assert cleared["blocs"] == []
+
+    # 4. Import CSV de l'hôpital
+    csv_payload = (
+        "type,id,nom,bloc,service,chambre,niveau_soins,isolement,equipements,statut,occupant,cout\n"
+        "hopital,HOP-CSV,Hôpital Import CSV,,,,,,,,,\n"
+        "lit,L-CSV-1,,Bloc Urgences,urgences,UHCD-1,2,false,monitor|oxygen,libre,,6\n"
+        "lit,L-CSV-2,,Bloc Réa,reanimation,BOX-1,3,true,monitor|respirator,maintenance,,14\n"
+    ).encode("utf-8")
+    csv_resp = client.post(
+        "/m7/hopital/importer",
+        data={
+            "import_mode": "replace",
+            "hospital_file": (BytesIO(csv_payload), "mon_hopital.csv"),
+        },
+        content_type="multipart/form-data",
+    )
+    assert csv_resp.status_code == 200
+    saved_csv = m7_routes.load_saved_hospital()
+    assert saved_csv["nom_etablissement"] == "Hôpital Import CSV"
+    assert [b["id"] for b in saved_csv["lits"]] == ["L-CSV-1", "L-CSV-2"]
+    assert saved_csv["lits"][1]["available"] is False
+    assert len(saved_csv["blocs"]) == 2
+
+    # 5. Import JSON de l'hôpital
+    json_payload = json.dumps(
+        {
+            "nom_etablissement": "Clinique JSON",
+            "lits": [
+                {
+                    "id": "L-JSN-1",
+                    "bloc": "Pôle Chirurgie",
+                    "service": "chirurgie",
+                    "room_id": "CH-301",
+                    "care_level": 2,
+                    "isolation": False,
+                    "equipment": ["oxygen"],
+                    "statut": "libre",
+                    "assignment_cost": 9,
+                }
+            ],
+        }
+    ).encode("utf-8")
+    json_resp = client.post(
+        "/m7/hopital/importer",
+        data={
+            "import_mode": "replace",
+            "hospital_file": (BytesIO(json_payload), "clinique.json"),
+        },
+        content_type="multipart/form-data",
+    )
+    assert json_resp.status_code == 200
+    saved_json = m7_routes.load_saved_hospital()
+    assert saved_json["nom_etablissement"] == "Clinique JSON"
+    assert [b["id"] for b in saved_json["lits"]] == ["L-JSN-1"]
+    assert client.get("/m7/hopital/exporter.json").get_json()["nom_etablissement"] == "Clinique JSON"
 
 
 

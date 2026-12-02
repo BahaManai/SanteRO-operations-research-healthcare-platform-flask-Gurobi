@@ -415,35 +415,29 @@ DEFAULT_SAVED_HOSPITAL = {
 }
 
 
+EMPTY_HOSPITAL_STATE = {
+    "nom_etablissement": "",
+    "blocs": [],
+    "lits": [],
+    "patients_attente_urgences": [],
+    "historique_urgences": [],
+}
+
+
 def load_saved_hospital() -> dict:
-    """Charge les données sauvegardées de l'hôpital (ou initialise le fichier si absent)."""
+    """Charge les données sauvegardées de l'hôpital (ou démarre vierge sans données fictives en production)."""
     if SAVED_HOSPITAL_PATH.exists():
         try:
             content = json.loads(SAVED_HOSPITAL_PATH.read_text(encoding="utf-8"))
             if isinstance(content, dict) and isinstance(content.get("lits"), list):
-                if "Saved Data" in str(content.get("nom_etablissement", "")):
-                    content["nom_etablissement"] = "Centre Hospitalier Régional"
-                if "patients_attente_urgences" not in content:
-                    content["patients_attente_urgences"] = []
-                else:
-                    # Supprimer les anciens patients fictifs WAIT-01..WAIT-04 s'ils provenaient d'une graine statique sans motif
-                    content["patients_attente_urgences"] = [
-                        p
-                        for p in content["patients_attente_urgences"]
-                        if not (str(p.get("id", "")).startswith("WAIT-0") and "motif_attente" not in p)
-                    ]
-                existing_bloc_ids = {b.get("id") for b in content.get("blocs", [])}
-                for default_bloc in DEFAULT_SAVED_HOSPITAL["blocs"]:
-                    if default_bloc["id"] not in existing_bloc_ids:
-                        content.setdefault("blocs", []).append(copy.deepcopy(default_bloc))
-                existing_bed_ids = {b.get("id") for b in content.get("lits", [])}
-                for default_bed in DEFAULT_SAVED_HOSPITAL["lits"]:
-                    if default_bed["service"] == "pediatrie" and default_bed["id"] not in existing_bed_ids:
-                        content["lits"].append(copy.deepcopy(default_bed))
+                content.setdefault("nom_etablissement", "")
+                content.setdefault("blocs", [])
+                content.setdefault("patients_attente_urgences", [])
+                content.setdefault("historique_urgences", [])
                 return content
         except (JSONDecodeError, OSError):
             pass
-    fresh = copy.deepcopy(DEFAULT_SAVED_HOSPITAL)
+    fresh = copy.deepcopy(EMPTY_HOSPITAL_STATE)
     save_hospital_state(fresh)
     return fresh
 
@@ -1409,8 +1403,10 @@ def _render_m7_hospital_page(
     *,
     error: str | None = None,
     flash_success: str | None = None,
+    active_editor_tab: str | None = None,
+    reopen_modal: bool | None = None,
 ):
-    """Rend la Page Plan (/m7/hopital-plan) : Visualisation interactive de l'hôpital & Configuration CRUD (Blocs, Chambres, Lits)."""
+    """Rend la Page Plan (/m7/hopital-plan) : Visualisation interactive de l'hôpital & Saisie/Import (Blocs, Chambres, Lits)."""
     saved_hospital = load_saved_hospital()
     saved_summary = summarize_saved_hospital(saved_hospital)
     current_date_str = datetime.now().strftime("%d %b %Y · %H:%M")
@@ -1418,8 +1414,25 @@ def _render_m7_hospital_page(
         {
             *(b.get("service", "") for b in saved_hospital.get("lits", []) if b.get("service")),
             *(s for bl in saved_hospital.get("blocs", []) for s in bl.get("services", [])),
+            "cardiologie",
+            "pneumologie",
+            "reanimation",
+            "urgences",
+            "chirurgie",
+            "infectiologie",
+            "pediatrie",
         }
     )
+    req_tab = request.args.get("tab", "").strip().lower()
+    valid_tabs = {"saisie", "import", "lits", "blocs", "attente"}
+    resolved_tab = active_editor_tab if active_editor_tab in valid_tabs else (req_tab if req_tab in valid_tabs else "saisie")
+    if reopen_modal is None:
+        reopen_modal = bool(
+            error
+            or flash_success
+            or request.args.get("config") == "1"
+            or req_tab in valid_tabs
+        )
     return render_template(
         "m7_hopital_plan.html",
         saved_hospital=saved_hospital,
@@ -1429,6 +1442,8 @@ def _render_m7_hospital_page(
         current_date_str=current_date_str,
         error=error,
         flash_success=flash_success,
+        active_editor_tab=resolved_tab,
+        reopen_modal=reopen_modal,
     )
 
 
@@ -1628,13 +1643,609 @@ def modifier_etat_lit_sauvegarde():
 
 @bp.route("/hopital/reinitialiser", methods=["POST"])
 def reinitialiser_hopital_sauvegarde():
-    """Réinitialise les données sauvegardées de l'hôpital avec la configuration de référence."""
+    """Charge l'infrastructure hospitalière de démonstration par défaut."""
     if SAVED_HOSPITAL_PATH.exists():
         SAVED_HOSPITAL_PATH.unlink(missing_ok=True)
     fresh = copy.deepcopy(DEFAULT_SAVED_HOSPITAL)
+    fresh["is_demo_data"] = True
     save_hospital_state(fresh)
     return _render_m7_hospital_page(
-        flash_success="L'infrastructure de l'hôpital (Blocs, Chambres et Lits) a été réinitialisée."
+        flash_success="Les données de démonstration de l'hôpital ont été chargées.",
+        reopen_modal=False,
+    )
+
+
+@bp.route("/hopital/vider", methods=["POST"])
+def vider_hopital_sauvegarde():
+    """Réinitialise l'hôpital à vide (0 bloc, 0 lit) afin que l'utilisateur configure son établissement."""
+    empty_state = copy.deepcopy(EMPTY_HOSPITAL_STATE)
+    save_hospital_state(empty_state)
+    return _render_m7_hospital_page(
+        flash_success="Les données de l'hôpital ont été effacées. Saisissez votre établissement étape par étape ou importez un fichier JSON / CSV.",
+        active_editor_tab="saisie",
+        reopen_modal=True,
+    )
+
+
+def _parse_hospital_bed_status(raw_status: str | None, raw_avail=None, raw_occ=None) -> tuple[bool, bool]:
+    """Convertit un statut texte ('libre', 'occupe', 'maintenance') ou des booléens en (available, occupied)."""
+    if raw_status is not None and str(raw_status).strip() != "":
+        st = str(raw_status).strip().lower()
+        if st in ("maintenance", "indisponible", "ferme", "fermé", "closed", "unavailable", "hs"):
+            return False, False
+        if st in ("occupe", "occupé", "occupied", "occ", "patient"):
+            return True, True
+        if st in ("libre", "free", "disponible", "available", "dispo"):
+            return True, False
+    avail = True if raw_avail is None or str(raw_avail).strip() == "" else _parse_bool(raw_avail, "available")
+    occ = False if raw_occ is None or str(raw_occ).strip() == "" else _parse_bool(raw_occ, "occupied")
+    if not avail:
+        occ = False
+    return avail, occ
+
+
+def _split_multi_items(raw_val) -> list[str]:
+    """Découpe une liste ou chaîne séparée par '|', ';' ou ',' en éléments propres."""
+    if raw_val is None:
+        return []
+    if isinstance(raw_val, list):
+        return [str(x).strip() for x in raw_val if str(x).strip()]
+    txt = str(raw_val).strip()
+    if not txt:
+        return []
+    for sep in ("|", ";"):
+        txt = txt.replace(sep, ",")
+    return [p.strip() for p in txt.split(",") if p.strip()]
+
+
+def _ensure_blocks_cover_beds(blocs: list[dict], lits: list[dict]) -> list[dict]:
+    """Garantit que chaque bloc ou service référencé par un lit possède bien un bloc correspondant."""
+    palette = ["#0d9488", "#0284c7", "#7c3aed", "#dc2626", "#d97706", "#059669"]
+    result_blocs = [copy.deepcopy(b) for b in blocs]
+    by_name = {b["nom"].lower(): b for b in result_blocs if b.get("nom")}
+    by_id = {b["id"].upper(): b for b in result_blocs if b.get("id")}
+
+    for bed in lits:
+        srv = str(bed.get("service") or "medecine").strip().lower()
+        raw_bloc = str(bed.get("bloc") or "").strip()
+
+        matched = None
+        if raw_bloc:
+            matched = by_id.get(raw_bloc.upper()) or by_name.get(raw_bloc.lower())
+        if matched is None:
+            matched = next((b for b in result_blocs if srv in b.get("services", [])), None)
+
+        if matched is not None:
+            bed["bloc"] = matched["nom"]
+            if srv not in matched.setdefault("services", []):
+                matched["services"].append(srv)
+        else:
+            idx = len(result_blocs) + 1
+            while f"BLOC-{idx}" in by_id:
+                idx += 1
+            new_id = f"BLOC-{idx}"
+            new_nom = raw_bloc if raw_bloc else f"Bloc {srv.capitalize()}"
+            new_bloc = {
+                "id": new_id,
+                "nom": new_nom,
+                "couleur": palette[(idx - 1) % len(palette)],
+                "services": [srv],
+                "description": f"Unité hospitalière de {srv}.",
+            }
+            result_blocs.append(new_bloc)
+            by_id[new_id] = new_bloc
+            by_name[new_nom.lower()] = new_bloc
+            bed["bloc"] = new_nom
+
+    return result_blocs
+
+
+def _normalize_imported_bed(raw: dict, idx: int, default_hosp: str = "HOP-01") -> dict:
+    """Normalise un dictionnaire de lit issu d'un import JSON/CSV ou d'une saisie manuelle."""
+    if not isinstance(raw, dict):
+        raise ValueError(f"Le lit #{idx} doit être un objet valide.")
+    service = str(raw.get("service") or raw.get("departement") or "").strip().lower()
+    if not service:
+        raise ValueError(f"Lit #{idx} : le champ « service » est obligatoire (ex: cardiologie).")
+
+    bed_id = str(raw.get("id") or raw.get("lit_id") or f"L-{service[:3].upper()}-{idx:02d}").strip().upper()
+    room_id = str(raw.get("room_id") or raw.get("chambre") or f"CH-{idx:03d}").strip().upper()
+    bloc_label = str(raw.get("bloc") or raw.get("block") or "").strip()
+    hosp_id = str(raw.get("hospital_id") or raw.get("hopital_id") or default_hosp).strip() or default_hosp
+
+    care_raw = raw.get("care_level", raw.get("niveau_soins", 2))
+    care_level = max(1, min(3, int(float(care_raw if str(care_raw).strip() != "" else 2))))
+    iso_raw = raw.get("isolation", raw.get("isolement", False))
+    isolation = _parse_bool(iso_raw, "isolement") if str(iso_raw).strip() != "" else False
+    equip = _split_multi_items(raw.get("equipment", raw.get("equipements", [])))
+
+    avail, occ = _parse_hospital_bed_status(
+        raw.get("statut", raw.get("status")),
+        raw.get("available", raw.get("disponible")),
+        raw.get("occupied", raw.get("occupe")),
+    )
+    occupant = str(raw.get("occupant_name") or raw.get("occupant") or raw.get("patient") or "").strip()
+    if occ and not occupant:
+        occupant = "Patient hospitalisé"
+    elif not avail and not occupant:
+        occupant = "En maintenance"
+    elif avail and not occ:
+        occupant = ""
+
+    occ_gender = str(raw.get("occupied_gender") or raw.get("sexe_occupant") or "").strip().upper()
+    if occ_gender not in ("F", "M"):
+        occ_gender = ""
+
+    clean_raw = raw.get("cleaning_days", raw.get("nettoyage", 1 if isolation else 0))
+    cleaning_days = max(0, int(float(clean_raw if str(clean_raw).strip() != "" else 0)))
+    cost_raw = raw.get("assignment_cost", raw.get("cout", 10))
+    assignment_cost = max(0.0, float(cost_raw if str(cost_raw).strip() != "" else 10))
+
+    return {
+        "id": bed_id,
+        "hospital_id": hosp_id,
+        "bloc": bloc_label,
+        "service": service,
+        "room_id": room_id,
+        "isolation": isolation,
+        "equipment": equip,
+        "care_level": care_level,
+        "available": avail,
+        "occupied": occ,
+        "occupant_name": occupant,
+        "occupied_gender": occ_gender,
+        "occupied_isolation": bool(isolation and occ),
+        "unavailable_days": str(raw.get("unavailable_days") or ""),
+        "cleaning_days": cleaning_days,
+        "assignment_cost": assignment_cost,
+    }
+
+
+def _parse_hospital_json_upload(payload, fallback_name: str = "Établissement Hospitalier") -> dict:
+    """Valide et convertit un fichier JSON d'hôpital en structure complète {nom_etablissement, blocs, lits}."""
+    if isinstance(payload, list):
+        raw_beds = payload
+        raw_blocs = []
+        hosp_name = fallback_name
+    elif isinstance(payload, dict):
+        hosp_name = str(
+            payload.get("nom_etablissement")
+            or payload.get("hopital")
+            or payload.get("name")
+            or fallback_name
+        ).strip() or fallback_name
+        raw_blocs = payload.get("blocs", payload.get("blocks", []))
+        raw_beds = payload.get("lits", payload.get("beds", []))
+    else:
+        raise ValueError("Le fichier JSON doit contenir un objet {nom_etablissement, blocs, lits} ou une liste de lits.")
+
+    if not isinstance(raw_beds, list) or not isinstance(raw_blocs, list):
+        raise ValueError("Les clés « blocs » et « lits » du JSON doivent être des listes.")
+    if not raw_beds and not raw_blocs:
+        raise ValueError("Le fichier JSON ne contient ni lits ni blocs.")
+
+    palette = ["#0d9488", "#0284c7", "#7c3aed", "#dc2626", "#d97706"]
+    blocs = []
+    seen_bloc_ids = set()
+    for i, b in enumerate(raw_blocs, start=1):
+        if not isinstance(b, dict):
+            raise ValueError(f"Bloc #{i} invalide dans le JSON.")
+        b_id = str(b.get("id") or f"BLOC-{i}").strip().upper()
+        if b_id in seen_bloc_ids:
+            raise ValueError(f"Identifiant de bloc en doublon dans le JSON : {b_id}.")
+        seen_bloc_ids.add(b_id)
+        b_nom = str(b.get("nom") or b.get("name") or b_id).strip()
+        b_srvs = [s.lower() for s in _split_multi_items(b.get("services", []))]
+        blocs.append(
+            {
+                "id": b_id,
+                "nom": b_nom,
+                "couleur": str(b.get("couleur") or b.get("color") or palette[(i - 1) % len(palette)]).strip(),
+                "services": b_srvs,
+                "description": str(b.get("description") or f"Pôle hospitalier ({b_nom}).").strip(),
+            }
+        )
+
+    lits = []
+    seen_bed_ids = set()
+    for i, raw_bed in enumerate(raw_beds, start=1):
+        norm = _normalize_imported_bed(raw_bed, i)
+        if norm["id"] in seen_bed_ids:
+            raise ValueError(f"Identifiant de lit en doublon dans le JSON : {norm['id']}.")
+        seen_bed_ids.add(norm["id"])
+        lits.append(norm)
+
+    blocs = _ensure_blocks_cover_beds(blocs, lits)
+    return {
+        "nom_etablissement": hosp_name,
+        "is_demo_data": False,
+        "blocs": blocs,
+        "lits": lits,
+    }
+
+
+def _parse_hospital_csv_upload(text: str, fallback_name: str = "Établissement Hospitalier") -> dict:
+    """Valide et convertit un fichier CSV d'hôpital (séparateur ',' ou ';') en structure complète."""
+    cleaned = "\n".join(line for line in text.splitlines() if line.strip() and not line.strip().startswith("#"))
+    if not cleaned.strip():
+        raise ValueError("Le fichier CSV est vide.")
+
+    first_line = cleaned.splitlines()[0]
+    delimiter = ";" if first_line.count(";") > first_line.count(",") else ","
+    reader = csv.DictReader(StringIO(cleaned), delimiter=delimiter)
+    if not reader.fieldnames:
+        raise ValueError("En-tête CSV manquant.")
+
+    hosp_name = fallback_name
+    blocs = []
+    lits = []
+    seen_bloc_ids = set()
+    seen_bed_ids = set()
+    palette = ["#0d9488", "#0284c7", "#7c3aed", "#dc2626", "#d97706"]
+
+    for row_idx, raw_row in enumerate(reader, start=2):
+        row = {
+            str(k).strip().lower(): (str(v).strip() if v is not None else "")
+            for k, v in raw_row.items()
+            if k is not None
+        }
+        if not any(row.values()):
+            continue
+
+        row_type = (row.get("type") or "lit").lower()
+        if row_type in ("hopital", "hôpital", "etablissement", "établissement", "hospital"):
+            hosp_name = row.get("nom") or row.get("nom_etablissement") or row.get("id") or hosp_name
+            continue
+
+        if row_type in ("bloc", "block"):
+            b_idx = len(blocs) + 1
+            b_id = (row.get("id") or row.get("bloc_id") or f"BLOC-{b_idx}").upper()
+            if b_id in seen_bloc_ids:
+                raise ValueError(f"Ligne {row_idx} : identifiant de bloc en doublon ({b_id}).")
+            seen_bloc_ids.add(b_id)
+            b_nom = row.get("nom") or row.get("bloc") or b_id
+            b_srvs = [s.lower() for s in _split_multi_items(row.get("service") or row.get("services"))]
+            blocs.append(
+                {
+                    "id": b_id,
+                    "nom": b_nom,
+                    "couleur": row.get("couleur") or row.get("color") or palette[(b_idx - 1) % len(palette)],
+                    "services": b_srvs,
+                    "description": row.get("description") or f"Pôle hospitalier ({b_nom}).",
+                }
+            )
+            continue
+
+        if row_type in ("lit", "bed", ""):
+            norm = _normalize_imported_bed(row, len(lits) + 1)
+            if norm["id"] in seen_bed_ids:
+                raise ValueError(f"Ligne {row_idx} : identifiant de lit en doublon ({norm['id']}).")
+            seen_bed_ids.add(norm["id"])
+            lits.append(norm)
+            continue
+
+        raise ValueError(
+            f"Ligne {row_idx} : type « {row_type} » inconnu (valeurs attendues : 'bloc', 'lit' ou 'hopital')."
+        )
+
+    if not lits and not blocs:
+        raise ValueError("Aucune ligne de lit ou de bloc valide n'a été trouvée dans le CSV.")
+
+    blocs = _ensure_blocks_cover_beds(blocs, lits)
+    return {
+        "nom_etablissement": hosp_name,
+        "is_demo_data": False,
+        "blocs": blocs,
+        "lits": lits,
+    }
+
+
+@bp.route("/hopital/saisie-manuelle", methods=["POST"])
+def saisie_manuelle_hopital():
+    """Crée ou met à jour l'hôpital complet à partir du formulaire multi-lignes de saisie manuelle."""
+    state = load_saved_hospital()
+    hosp_name = (request.form.get("manual_hospital_name") or "").strip() or state.get(
+        "nom_etablissement", "Mon Établissement Hospitalier"
+    )
+    hosp_code = (request.form.get("manual_hospital_code") or "HOP-01").strip() or "HOP-01"
+    save_mode = (request.form.get("manual_save_mode") or "replace").strip().lower()
+
+    bloc_ids = request.form.getlist("m_bloc_id")
+    bloc_noms = request.form.getlist("m_bloc_nom")
+    bloc_srvs = request.form.getlist("m_bloc_services")
+    bloc_cols = request.form.getlist("m_bloc_couleur")
+    bloc_descs = request.form.getlist("m_bloc_desc")
+
+    bed_ids = request.form.getlist("m_bed_id")
+    bed_blocs = request.form.getlist("m_bed_bloc")
+    bed_srvs = request.form.getlist("m_bed_service")
+    bed_srv_blocs = request.form.getlist("m_bed_service_bloc")
+    bed_rooms = request.form.getlist("m_bed_room")
+    bed_cares = request.form.getlist("m_bed_care")
+    bed_isos = request.form.getlist("m_bed_iso")
+    bed_eqs = request.form.getlist("m_bed_eq")
+    bed_statuses = request.form.getlist("m_bed_status")
+    bed_occupants = request.form.getlist("m_bed_occupant")
+    bed_costs = request.form.getlist("m_bed_cost")
+
+    try:
+        new_blocs = []
+        seen_bloc_ids = set()
+        for i in range(len(bloc_noms)):
+            b_nom = (bloc_noms[i] if i < len(bloc_noms) else "").strip()
+            b_id_raw = (bloc_ids[i] if i < len(bloc_ids) else "").strip().upper()
+            b_srv_raw = (bloc_srvs[i] if i < len(bloc_srvs) else "").strip()
+            if not b_nom and not b_id_raw and not b_srv_raw:
+                continue
+            b_id = b_id_raw or f"BLOC-{len(new_blocs) + 1}"
+            if b_id in seen_bloc_ids:
+                raise ValueError(f"Code de bloc en doublon dans la saisie : {b_id}.")
+            seen_bloc_ids.add(b_id)
+            new_blocs.append(
+                {
+                    "id": b_id,
+                    "nom": b_nom or b_id,
+                    "couleur": (bloc_cols[i] if i < len(bloc_cols) and bloc_cols[i] else "#0d9488").strip(),
+                    "services": [s.lower() for s in _split_multi_items(b_srv_raw)],
+                    "description": (bloc_descs[i] if i < len(bloc_descs) else "").strip(),
+                }
+            )
+
+        new_beds = []
+        seen_bed_ids = set()
+        row_count = max(len(bed_srvs), len(bed_srv_blocs), len(bed_ids), len(bed_rooms))
+        for i in range(row_count):
+            combined = (bed_srv_blocs[i] if i < len(bed_srv_blocs) else "").strip()
+            if combined and "||" in combined:
+                srv_part, bloc_part = combined.split("||", 1)
+                srv = srv_part.strip().lower()
+                bloc_val = bloc_part.strip()
+            else:
+                srv = (bed_srvs[i] if i < len(bed_srvs) else combined).strip().lower()
+                bloc_val = (bed_blocs[i] if i < len(bed_blocs) else "").strip()
+
+            b_id_raw = (bed_ids[i] if i < len(bed_ids) else "").strip()
+            rm_raw = (bed_rooms[i] if i < len(bed_rooms) else "").strip()
+            if not srv and not b_id_raw and not rm_raw:
+                continue
+            raw_bed = {
+                "id": b_id_raw,
+                "hospital_id": hosp_code,
+                "bloc": bloc_val,
+                "service": srv,
+                "room_id": rm_raw,
+                "care_level": bed_cares[i] if i < len(bed_cares) else 2,
+                "isolation": bed_isos[i] if i < len(bed_isos) else "false",
+                "equipment": bed_eqs[i] if i < len(bed_eqs) else "",
+                "statut": bed_statuses[i] if i < len(bed_statuses) else "libre",
+                "occupant_name": bed_occupants[i] if i < len(bed_occupants) else "",
+                "assignment_cost": bed_costs[i] if i < len(bed_costs) else 10,
+            }
+            norm = _normalize_imported_bed(raw_bed, len(new_beds) + 1, default_hosp=hosp_code)
+            if norm["id"] in seen_bed_ids:
+                raise ValueError(f"Identifiant de lit en doublon dans la saisie : {norm['id']}.")
+            seen_bed_ids.add(norm["id"])
+            new_beds.append(norm)
+
+        if not new_beds and not new_blocs:
+            raise ValueError("Veuillez renseigner au moins un lit ou un bloc hospitalier dans le formulaire.")
+
+        if save_mode == "merge":
+            merged_blocs = list(state.get("blocs", []))
+            existing_b_ids = {b["id"].upper() for b in merged_blocs}
+            for nb in new_blocs:
+                if nb["id"].upper() not in existing_b_ids:
+                    merged_blocs.append(nb)
+                    existing_b_ids.add(nb["id"].upper())
+
+            merged_beds = list(state.get("lits", []))
+            by_bed_id = {b["id"]: idx for idx, b in enumerate(merged_beds)}
+            for nb in new_beds:
+                if nb["id"] in by_bed_id:
+                    merged_beds[by_bed_id[nb["id"]]] = nb
+                else:
+                    merged_beds.append(nb)
+            final_blocs = _ensure_blocks_cover_beds(merged_blocs, merged_beds)
+            final_beds = merged_beds
+            queue = state.get("patients_attente_urgences", [])
+            hist = state.get("historique_urgences", [])
+        else:
+            final_blocs = _ensure_blocks_cover_beds(new_blocs, new_beds)
+            final_beds = new_beds
+            queue = []
+            hist = []
+
+        updated_state = {
+            "nom_etablissement": hosp_name,
+            "is_demo_data": False,
+            "blocs": final_blocs,
+            "lits": final_beds,
+            "patients_attente_urgences": queue,
+            "historique_urgences": hist,
+        }
+        save_hospital_state(updated_state)
+        return _render_m7_hospital_page(
+            flash_success=(
+                f"Hôpital « {hosp_name} » enregistré manuellement avec succès : "
+                f"{len(final_blocs)} bloc(s) et {len(final_beds)} lit(s) configurés."
+            ),
+            reopen_modal=False,
+        )
+    except (ValueError, TypeError) as exc:
+        return _render_m7_hospital_page(
+            error=f"Erreur dans la saisie manuelle de l'hôpital : {exc}",
+            active_editor_tab="saisie",
+            reopen_modal=True,
+        )
+
+
+@bp.route("/hopital/importer", methods=["POST"])
+def importer_hopital_fichier():
+    """Importe l'infrastructure complète de l'hôpital depuis un fichier JSON ou CSV fourni par l'utilisateur."""
+    state = load_saved_hospital()
+    upload = request.files.get("hospital_file")
+    import_mode = (request.form.get("import_mode") or "replace").strip().lower()
+    custom_name = (request.form.get("import_hospital_name") or "").strip()
+
+    try:
+        if upload is None or not upload.filename:
+            raise ValueError("Veuillez sélectionner un fichier .json ou .csv à importer.")
+        raw_text = upload.read().decode("utf-8-sig")
+        ext = upload.filename.rsplit(".", 1)[-1].lower() if "." in upload.filename else ""
+        fallback_name = custom_name or state.get("nom_etablissement", "Établissement Hospitalier")
+
+        if ext == "json":
+            parsed = _parse_hospital_json_upload(json.loads(raw_text), fallback_name=fallback_name)
+        elif ext == "csv":
+            parsed = _parse_hospital_csv_upload(raw_text, fallback_name=fallback_name)
+        else:
+            raise ValueError("Format non supporté : veuillez choisir un fichier .json ou .csv.")
+
+        if custom_name:
+            parsed["nom_etablissement"] = custom_name
+
+        if import_mode == "merge":
+            merged_blocs = list(state.get("blocs", []))
+            existing_b_ids = {b["id"].upper() for b in merged_blocs}
+            for nb in parsed["blocs"]:
+                if nb["id"].upper() not in existing_b_ids:
+                    merged_blocs.append(nb)
+                    existing_b_ids.add(nb["id"].upper())
+
+            merged_beds = list(state.get("lits", []))
+            by_bed_id = {b["id"]: idx for idx, b in enumerate(merged_beds)}
+            for nb in parsed["lits"]:
+                if nb["id"] in by_bed_id:
+                    merged_beds[by_bed_id[nb["id"]]] = nb
+                else:
+                    merged_beds.append(nb)
+
+            final_state = {
+                "nom_etablissement": parsed["nom_etablissement"],
+                "is_demo_data": False,
+                "blocs": _ensure_blocks_cover_beds(merged_blocs, merged_beds),
+                "lits": merged_beds,
+                "patients_attente_urgences": state.get("patients_attente_urgences", []),
+                "historique_urgences": state.get("historique_urgences", []),
+            }
+        else:
+            final_state = {
+                "nom_etablissement": parsed["nom_etablissement"],
+                "is_demo_data": False,
+                "blocs": parsed["blocs"],
+                "lits": parsed["lits"],
+                "patients_attente_urgences": [],
+                "historique_urgences": [],
+            }
+
+        save_hospital_state(final_state)
+        return _render_m7_hospital_page(
+            flash_success=(
+                f"Fichier « {upload.filename} » importé avec succès : "
+                f"{len(final_state['blocs'])} bloc(s) et {len(final_state['lits'])} lit(s) actifs dans « {final_state['nom_etablissement']} »."
+            ),
+            reopen_modal=False,
+        )
+    except (JSONDecodeError, UnicodeDecodeError, csv.Error, ValueError, TypeError) as exc:
+        return _render_m7_hospital_page(
+            error=f"Échec de l'import du fichier hôpital : {exc}",
+            active_editor_tab="import",
+            reopen_modal=True,
+        )
+
+
+@bp.route("/hopital/modele.csv")
+def telecharger_modele_hopital_csv():
+    """Télécharge un modèle CSV commenté pour l'import de l'infrastructure hospitalière."""
+    lines = [
+        "type,id,nom,bloc,service,chambre,niveau_soins,isolement,equipements,statut,occupant,cout,couleur,description",
+        "hopital,HOP-01,Centre Hospitalier Universitaire,,,,,,,,,,,",
+        "bloc,BLOC-A,Bloc A — Cardiologie & Pneumologie,,cardiologie|pneumologie,,,,,,,,#0284c7,Unité médicale coeur-poumons",
+        "bloc,BLOC-B,Bloc B — Réanimation & Urgences,,reanimation|urgences,,,,,,,,#dc2626,Soins critiques et déchocage",
+        "lit,L-CAR-01,,Bloc A — Cardiologie & Pneumologie,cardiologie,CH-101,2,false,monitor|oxygen,libre,,8,,",
+        "lit,L-CAR-02,,Bloc A — Cardiologie & Pneumologie,cardiologie,CH-102,3,true,monitor|oxygen,occupe,Mme Alami,10,,",
+        "lit,L-REA-01,,Bloc B — Réanimation & Urgences,reanimation,BOX-R1,3,true,monitor|respirator|oxygen,libre,,16,,",
+        "lit,L-URG-01,,Bloc B — Réanimation & Urgences,urgences,UHCD-01,2,false,monitor,maintenance,,6,,",
+    ]
+    return Response(
+        "\n".join(lines) + "\n",
+        mimetype="text/csv; charset=utf-8",
+        headers={"Content-Disposition": "attachment; filename=modele_hopital.csv"},
+    )
+
+
+@bp.route("/hopital/modele.json")
+def telecharger_modele_hopital_json():
+    """Télécharge un modèle JSON prêt à adapter pour l'import de l'infrastructure hospitalière."""
+    sample = {
+        "nom_etablissement": "Centre Hospitalier Universitaire",
+        "blocs": [
+            {
+                "id": "BLOC-A",
+                "nom": "Bloc A — Cardiologie & Pneumologie",
+                "couleur": "#0284c7",
+                "services": ["cardiologie", "pneumologie"],
+                "description": "Unité médicale coeur-poumons",
+            },
+            {
+                "id": "BLOC-B",
+                "nom": "Bloc B — Réanimation & Urgences",
+                "couleur": "#dc2626",
+                "services": ["reanimation", "urgences"],
+                "description": "Soins critiques et déchocage",
+            },
+        ],
+        "lits": [
+            {
+                "id": "L-CAR-01",
+                "hospital_id": "HOP-01",
+                "bloc": "Bloc A — Cardiologie & Pneumologie",
+                "service": "cardiologie",
+                "room_id": "CH-101",
+                "care_level": 2,
+                "isolation": False,
+                "equipment": ["monitor", "oxygen"],
+                "statut": "libre",
+                "occupant_name": "",
+                "cleaning_days": 0,
+                "assignment_cost": 8,
+            },
+            {
+                "id": "L-REA-01",
+                "hospital_id": "HOP-01",
+                "bloc": "Bloc B — Réanimation & Urgences",
+                "service": "reanimation",
+                "room_id": "BOX-R1",
+                "care_level": 3,
+                "isolation": True,
+                "equipment": ["monitor", "respirator", "oxygen"],
+                "statut": "libre",
+                "occupant_name": "",
+                "cleaning_days": 1,
+                "assignment_cost": 16,
+            },
+        ],
+    }
+    return Response(
+        json.dumps(sample, ensure_ascii=False, indent=2) + "\n",
+        mimetype="application/json; charset=utf-8",
+        headers={"Content-Disposition": "attachment; filename=modele_hopital.json"},
+    )
+
+
+@bp.route("/hopital/exporter.json")
+def exporter_hopital_actuel_json():
+    """Exporte l'état complet actuel de l'hôpital au format JSON réimportable."""
+    state = load_saved_hospital()
+    export_payload = {
+        "nom_etablissement": state.get("nom_etablissement", "Établissement Hospitalier"),
+        "blocs": state.get("blocs", []),
+        "lits": state.get("lits", []),
+    }
+    return Response(
+        json.dumps(export_payload, ensure_ascii=False, indent=2) + "\n",
+        mimetype="application/json; charset=utf-8",
+        headers={"Content-Disposition": "attachment; filename=hopital_actuel.json"},
     )
 
 
@@ -1740,18 +2351,16 @@ def supprimer_bloc_sauvegarde():
     bloc_id = (request.form.get("bloc_id") or "").strip()
     bloc_obj = next((b for b in state.get("blocs", []) if b["id"] == bloc_id), None)
     if not bloc_obj:
-        return _render_m7_hospital_page(error=f"Bloc {bloc_id} introuvable.")
-    if len(state.get("blocs", [])) <= 1:
-        return _render_m7_hospital_page(
-            error="Impossible de supprimer le dernier bloc de l'hôpital."
-        )
+        return _render_m7_hospital_page(error=f"Bloc {bloc_id} introuvable.", active_editor_tab="blocs")
 
     bloc_name = bloc_obj["nom"]
     state["blocs"] = [b for b in state["blocs"] if b["id"] != bloc_id]
     state["lits"] = [b for b in state.get("lits", []) if b.get("bloc") != bloc_name]
+    state["is_demo_data"] = False
     save_hospital_state(state)
     return _render_m7_hospital_page(
-        flash_success=f"Le bloc « {bloc_name} » et ses lits associés ont été retirés."
+        flash_success=f"Le bloc « {bloc_name} » et ses lits associés ont été retirés.",
+        active_editor_tab="blocs",
     )
 
 
@@ -1902,9 +2511,22 @@ def _build_plotly_charts(result: dict, horizon: int) -> dict:
 def ajouter_lit_sauvegarde():
     """Ajoute rapidement un nouveau lit dans un bloc de l'hôpital sauvegardé (Saved Data)."""
     state = load_saved_hospital()
-    bloc_id = (request.form.get("new_bed_bloc") or "BLOC-A").strip()
-    bloc_obj = next((b for b in state.get("blocs", []) if b["id"] == bloc_id), state["blocs"][0])
-    service = (request.form.get("new_bed_service") or bloc_obj["services"][0]).strip().lower()
+    bloc_id = (request.form.get("new_bed_bloc") or "").strip()
+    service_raw = (request.form.get("new_bed_service") or "").strip().lower()
+    bloc_obj = next((b for b in state.get("blocs", []) if b["id"] == bloc_id), None)
+    if bloc_obj is None and state.get("blocs"):
+        bloc_obj = state["blocs"][0]
+    if bloc_obj is None:
+        auto_srv = service_raw or "cardiologie"
+        bloc_obj = {
+            "id": bloc_id or "BLOC-1",
+            "nom": f"Bloc {auto_srv.capitalize()}",
+            "couleur": "#0d9488",
+            "services": [auto_srv],
+            "description": f"Unité de {auto_srv}.",
+        }
+        state.setdefault("blocs", []).append(bloc_obj)
+    service = service_raw or (bloc_obj["services"][0] if bloc_obj.get("services") else "cardiologie")
     bed_id = (request.form.get("new_bed_id") or "").strip().upper()
     if not bed_id:
         bed_id = f"L-{service[:3].upper()}-{len(state['lits']) + 1:02d}"
@@ -1917,7 +2539,8 @@ def ajouter_lit_sauvegarde():
 
     if any(b["id"] == bed_id for b in state["lits"]):
         return _render_m7_hospital_page(
-            error=f"Un lit avec l'identifiant {bed_id} existe déjà dans l'hôpital sauvegardé."
+            error=f"Un lit avec l'identifiant {bed_id} existe déjà dans l'hôpital sauvegardé.",
+            active_editor_tab="lits",
         )
 
     state["lits"].append(
@@ -1942,10 +2565,12 @@ def ajouter_lit_sauvegarde():
     )
     if service not in bloc_obj.get("services", []):
         bloc_obj.setdefault("services", []).append(service)
+    state["is_demo_data"] = False
 
     save_hospital_state(state)
     return _render_m7_hospital_page(
-        flash_success=f"Nouveau lit {bed_id} ajouté dans {bloc_obj['nom']} (Service {service.capitalize()}, Chambre {room_id})."
+        flash_success=f"Nouveau lit {bed_id} ajouté dans {bloc_obj['nom']} (Service {service.capitalize()}, Chambre {room_id}).",
+        active_editor_tab="lits",
     )
 
 
@@ -1994,23 +2619,21 @@ def supprimer_lit_sauvegarde():
     """Supprime un lit de l'infrastructure hospitalière sauvegardée."""
     state = load_saved_hospital()
     bed_id = (request.form.get("bed_id") or "").strip()
-    if len(state.get("lits", [])) <= 1:
-        if request.headers.get("X-Requested-With") == "XMLHttpRequest":
-            return jsonify({"ok": False, "error": "L'hôpital doit conserver au moins un lit."}), 400
-        return _render_m7_hospital_page(error="L'hôpital doit conserver au moins un lit.")
 
-    before_len = len(state["lits"])
-    state["lits"] = [b for b in state["lits"] if b["id"] != bed_id]
+    before_len = len(state.get("lits", []))
+    state["lits"] = [b for b in state.get("lits", []) if b["id"] != bed_id]
     if len(state["lits"]) == before_len:
         if request.headers.get("X-Requested-With") == "XMLHttpRequest":
             return jsonify({"ok": False, "error": f"Lit {bed_id} introuvable."}), 404
-        return _render_m7_hospital_page(error=f"Lit {bed_id} introuvable.")
+        return _render_m7_hospital_page(error=f"Lit {bed_id} introuvable.", active_editor_tab="lits")
 
+    state["is_demo_data"] = False
     save_hospital_state(state)
     if request.headers.get("X-Requested-With") == "XMLHttpRequest":
         return jsonify({"ok": True, "state": state, "summary": summarize_saved_hospital(state)})
     return _render_m7_hospital_page(
-        flash_success=f"Le lit {bed_id} a été supprimé de l'hôpital."
+        flash_success=f"Le lit {bed_id} a été supprimé de l'hôpital.",
+        active_editor_tab="lits",
     )
 
 
@@ -2163,7 +2786,23 @@ def simuler_crise_what_if():
 def affecter_urgence_maintenant():
     """Affecte immédiatement en urgence un patient en se basant sur les données sauvegardées de l'hôpital (Saved Data)."""
     state = load_saved_hospital()
-    saved_beds = copy.deepcopy(state["lits"])
+    saved_beds = copy.deepcopy(state.get("lits", []))
+    if not saved_beds:
+        preset = SCENARIO_PRESETS["normal"]
+        return _render_m7_affectation_page(
+            patients=preset["data"]["patients"],
+            beds=preset["data"]["lits"],
+            data_obj=preset["data"],
+            capacities_text=json.dumps(preset["data"].get("capacite_chambres", {}), ensure_ascii=False),
+            staff_text=json.dumps(preset["data"].get("capacite_soins", {}), ensure_ascii=False, indent=2),
+            equipment_text=json.dumps(preset["data"].get("capacite_equipements", {}), ensure_ascii=False, indent=2),
+            horizon=preset["horizon"],
+            fermetures_text="",
+            non_mixite=True,
+            current_preset="normal",
+            error="Aucun lit n'est configuré dans l'hôpital. Veuillez d'abord saisir manuellement ou importer les données de votre hôpital sur la page « Visualiser l'Hôpital ».",
+            active_choice="urgence",
+        )
 
     patient_id = (request.form.get("urg_id") or "").strip() or f"URG-{len(state.get('historique_urgences', [])) + 1:02d}"
     patient_name = (request.form.get("urg_nom") or "").strip() or patient_id

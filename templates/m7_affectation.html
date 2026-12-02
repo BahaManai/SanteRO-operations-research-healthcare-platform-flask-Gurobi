@@ -4,6 +4,7 @@
 
 {% block extra_css %}
 <link rel="stylesheet" href="{{ url_for('static', filename='css/hospital-map.css') }}">
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.7.2/css/all.min.css">
 <style>
     .m7-stepper-bar {
         display: flex;
@@ -214,14 +215,14 @@
                     ← Tableau de Bord
                 </a>
                 <a href="{{ url_for('m7.page_hopital_plan_m7') }}" class="m7-btn m7-btn-outline">
-                    🏥 Visualiser l'Hôpital
+                    <i class="fa-solid fa-hospital" aria-hidden="true"></i> Visualiser l'Hôpital
                 </a>
             </div>
         </div>
     </header>
 
     {% if flash_success %}
-    <div class="m7-success" role="status">✓ {{ flash_success }}</div>
+    <div class="m7-success" role="status"><i class="fa-solid fa-circle-check" aria-hidden="true"></i> {{ flash_success }}</div>
     {% endif %}
 
     {% if error %}
@@ -235,7 +236,7 @@
     <div class="m7-choice-cards" role="region" aria-label="Choisissez le mode d'affectation">
         <button type="button" id="btn-choice-urgence"
                 class="m7-choice-card {% if active_choice != 'planification' %}active-urgence{% endif %}">
-            <div class="m7-choice-icon urg">🚨</div>
+            <div class="m7-choice-icon urg"><i class="fa-solid fa-triangle-exclamation" aria-hidden="true"></i></div>
             <div>
                 <span class="m7-choice-tag" style="background:#ffe4e6; color:#be123c;">Choix 1 · Temps réel</span>
                 <strong style="display:block; font-size:1.08rem; color:#0f172a;">Affectation Urgente (Immédiate)</strong>
@@ -247,7 +248,7 @@
 
         <button type="button" id="btn-choice-planification"
                 class="m7-choice-card {% if active_choice == 'planification' %}active-planification{% endif %}">
-            <div class="m7-choice-icon plan">📅</div>
+            <div class="m7-choice-icon plan"><i class="fa-solid fa-calendar-days" aria-hidden="true"></i></div>
             <div>
                 <span class="m7-choice-tag" style="background:#ccfbf1; color:#0f766e;">Choix 2 · Multi-périodes</span>
                 <strong style="display:block; font-size:1.08rem; color:#0f172a;">Planification Multi-Jours (Optimisation Gurobi)</strong>
@@ -270,7 +271,7 @@
     <section id="panel-choice-urgence" {% if active_choice == 'planification' %}hidden{% endif %}>
         <div class="m7-urg-grid">
             <div class="m7-urg-box">
-                <span class="m7-preset-badge" style="background:#ffe4e6; color:#be123c;">🚨 Admission Immédiate · Jour 1</span>
+                <span class="m7-preset-badge" style="background:#ffe4e6; color:#be123c;"><i class="fa-solid fa-triangle-exclamation" aria-hidden="true"></i> Admission Immédiate · Jour 1</span>
                 <h2 style="margin-top:0.4rem; font-size:1.1rem;">Nouveau patient en urgence</h2>
                 <p style="font-size:0.82rem; color:#475569;">Basé directement sur les {{ saved_summary.total }} lits configurés sur la Page 1.</p>
 
@@ -352,11 +353,11 @@
                     <div class="m7-urg-field">
                         <label for="urg-pref-bed">Choix du lit (Automatique Gurobi ou sélection directe)</label>
                         <select id="urg-pref-bed" name="urg_preferred_bed">
-                            <option value="">🤖 Automatique — Meilleur lit Gurobi</option>
+                            <option value="">Automatique — Meilleur lit Gurobi</option>
                             {% for b in saved_hospital.lits %}
                                 {% if b.available and not b.occupied %}
                                 <option value="{{ b.id }}" {% if request.args.get('lit') == b.id %}selected{% endif %}>
-                                    📌 Forcer {{ b.id }} ({{ b.service|capitalize }} · Ch. {{ b.room_id }})
+                                    Lit {{ b.id }} — {{ b.service|capitalize }} · Ch. {{ b.room_id }}
                                 </option>
                                 {% endif %}
                             {% endfor %}
@@ -369,7 +370,7 @@
                     </label>
 
                     <button type="submit" class="m7-btn m7-btn-urgent" style="width:100%; justify-content:center; margin-top:.9rem; padding:.75rem;">
-                        ⚡ Affecter ce patient en urgence maintenant
+                        <i class="fa-solid fa-bolt" aria-hidden="true"></i> Affecter ce patient en urgence maintenant
                     </button>
                 </form>
             </div>
@@ -382,7 +383,7 @@
                             <h2>Lits disponibles en temps réel pour cette urgence</h2>
                             <p id="urg-compat-headline">Filtrage automatique selon le service, le niveau de soins, l'isolement et les équipements demandés.</p>
                         </div>
-                        <a href="{{ url_for('m7.page_hopital_plan_m7') }}" class="m7-btn m7-btn-outline" style="font-size:0.8rem;">🏥 Voir sur le plan complet</a>
+                        <a href="{{ url_for('m7.page_hopital_plan_m7') }}" class="m7-btn m7-btn-outline" style="font-size:0.8rem;"><i class="fa-solid fa-hospital" aria-hidden="true"></i> Voir sur le plan complet</a>
                     </div>
                     <div id="urg-compat-cards" class="m7-compat-preview-grid"></div>
                 </div>
@@ -489,7 +490,7 @@
                             <div style="display:flex; gap:.45rem; align-items:center; flex-wrap:wrap;">
                                 <input type="number" id="gen-patient-count" min="1" max="40" value="8" style="width:76px; padding:.42rem; border:1px solid #cbd5e1; border-radius:7px;">
                                 <button type="button" class="m7-btn m7-btn-outline" id="generate-horizon-patients-btn">
-                                    🎲 Générer des patients sur cet horizon
+                                    <i class="fa-solid fa-dice" aria-hidden="true"></i> Générer des patients sur cet horizon
                                 </button>
                             </div>
                             <label class="m7-checkbox-row">
@@ -592,7 +593,7 @@
                         <h3>Lits hospitaliers pris en compte (<span id="beds-count">{{ beds|length }}</span>)</h3>
                         <div style="display:flex; gap:.5rem; flex-wrap:wrap;">
                             <button class="m7-btn m7-btn-primary" type="button" id="import-saved-beds-btn">
-                                🏥 Charger les {{ saved_summary.total }} lits de mon hôpital (Page 1)
+                                <i class="fa-solid fa-hospital" aria-hidden="true"></i> Charger les {{ saved_summary.total }} lits de mon hôpital (Page 1)
                             </button>
                             <button class="m7-btn m7-btn-outline" type="button" data-add-row="beds-body">＋ Ajouter un lit</button>
                         </div>
@@ -688,7 +689,7 @@
 
                     <div style="margin-top:1.1rem; display:flex; align-items:center; gap:1rem; flex-wrap:wrap;">
                         <button class="m7-btn m7-btn-primary" type="submit" style="padding:.72rem 1.35rem; font-size:.94rem;">
-                            ⚡ Résoudre la planification Gurobi et afficher les résultats
+                            <i class="fa-solid fa-bolt" aria-hidden="true"></i> Résoudre la planification Gurobi et afficher les résultats
                         </button>
                     </div>
                 </form>
@@ -703,7 +704,7 @@
                         <p>Chargez une instance externe de patients et de lits pour lancer l'optimisation Gurobi.</p>
                     </div>
                     <a class="m7-btn m7-btn-outline" href="{{ url_for('m7.telecharger_exemple_csv') }}" download>
-                        ⬇ Télécharger le modèle CSV
+                        <i class="fa-solid fa-download" aria-hidden="true"></i> Télécharger le modèle CSV
                     </a>
                 </div>
                 <form class="m7-upload" method="post" action="{{ url_for('m7.resultats_m7') }}" enctype="multipart/form-data">
@@ -786,21 +787,27 @@
 
             if (headline) {
                 headline.innerHTML = matches.length
-                    ? `<strong style="color:#047857;">✓ ${matches.length} lit(s) disponible(s) compatible(s)</strong> dans le service « ${srv} ». Cliquez sur une carte pour sélectionner un lit précis.`
-                    : `<strong style="color:#be123c;">⚠ Aucun lit libre immédiatement compatible</strong> dans « ${srv} » avec ces exigences.`;
+                    ? `<strong style="color:#047857;"><i class="fa-solid fa-circle-check" aria-hidden="true"></i> ${matches.length} lit(s) disponible(s) compatible(s)</strong> dans le service « ${srv} ». Cliquez sur une carte pour sélectionner un lit précis.`
+                    : `<strong style="color:#be123c;"><i class="fa-solid fa-triangle-exclamation" aria-hidden="true"></i> Aucun lit libre immédiatement compatible</strong> dans « ${srv} » avec ces exigences.`;
             }
 
             container.innerHTML = serviceBeds.map((b) => {
                 const isBest = matches[0] && matches[0].id === b.id;
                 const isMatch = matches.some((m) => m.id === b.id);
                 const isSelected = chosenBed === b.id;
-                let statusText = !b.available ? "⚪ Maintenance" : (b.occupied ? `🔵 ${b.occupant_name || "Occupé"}` : (isMatch ? "🟢 Compatible" : "🟡 Incompatible"));
+                let statusText = !b.available
+                    ? '<i class="fa-solid fa-screwdriver-wrench" aria-hidden="true"></i> Maintenance'
+                    : (b.occupied
+                        ? `<i class="fa-solid fa-bed" aria-hidden="true"></i> ${b.occupant_name || "Occupé"}`
+                        : (isMatch
+                            ? '<i class="fa-solid fa-circle-check" aria-hidden="true"></i> Compatible'
+                            : '<i class="fa-solid fa-circle-xmark" aria-hidden="true"></i> Incompatible'));
                 return `
                     <div class="m7-compat-bed ${isMatch ? 'is-match' : ''} ${(isBest || isSelected) ? 'is-best' : ''}"
                          data-pick-urg-bed="${isMatch ? b.id : ''}">
                         <div style="display:flex; justify-content:space-between; font-weight:750;">
-                            <span>🛏️ ${b.id}</span>
-                            <span>${isBest && !chosenBed ? "⭐ Optimal" : statusText}</span>
+                            <span><i class="fa-solid fa-bed" aria-hidden="true"></i> ${b.id}</span>
+                            <span>${isBest && !chosenBed ? '<i class="fa-solid fa-star" aria-hidden="true"></i> Optimal' : statusText}</span>
                         </div>
                         <div style="font-size:0.74rem; margin-top:0.25rem; opacity:0.88;">
                             Ch. ${b.room_id} · Soins niv. ${b.care_level} ${b.isolation ? "· ISO" : ""} · Coût ${b.assignment_cost}

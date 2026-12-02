@@ -4,6 +4,7 @@
 
 {% block extra_css %}
 <link rel="stylesheet" href="{{ url_for('static', filename='css/hospital-map.css') }}">
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.7.2/css/all.min.css">
 <style>
     .m7-hero-actions {
         display: flex;
@@ -45,11 +46,14 @@
         <div class="m7-page-hero-inner">
             <div>
                 <h1>Gestion et Affectation Dynamique des Lits Hospitaliers</h1>
-                <p>{{ saved_hospital.nom_etablissement }} · État synchronisé ({{ saved_hospital.derniere_mise_a_jour }})</p>
+                <p>{{ saved_hospital.nom_etablissement or "Aucun établissement configuré" }}{% if saved_hospital.derniere_mise_a_jour %} · Dernière mise à jour ({{ saved_hospital.derniere_mise_a_jour }}){% endif %}</p>
             </div>
             <div class="m7-hero-actions">
+                <a href="{{ url_for('m7.page_hopital_plan_m7', config='1') }}" class="m7-btn m7-btn-outline" style="padding:0.58rem 1.05rem;">
+                    <i class="fa-solid fa-hospital-user" aria-hidden="true"></i> Saisir / Importer l'Hôpital
+                </a>
                 <a href="{{ url_for('m7.page_hopital_plan_m7') }}" class="m7-btn m7-btn-navy" style="padding:0.58rem 1.1rem;">
-                    🏥 Visualiser l'Hôpital
+                    <i class="fa-solid fa-hospital" aria-hidden="true"></i> Visualiser l'Hôpital
                 </a>
                 <a href="{{ url_for('m7.page_affectation_m7') }}" class="m7-btn m7-btn-primary" style="padding:0.58rem 1.1rem;">
                     Affectation des Patients →
@@ -100,7 +104,7 @@
     <!-- 2. ÉTAT DE VIGILANCE & ALERTES -->
     <section class="m7-vigilance-banner" id="m7-alerts-module" aria-label="État de vigilance et alertes">
         <h2>
-            <span>🚨 État de vigilance & Alertes</span>
+            <span><i class="fa-solid fa-triangle-exclamation" aria-hidden="true"></i> État de vigilance & Alertes</span>
             <a href="{{ url_for('m7.page_hopital_plan_m7') }}" style="font-size:0.8rem; font-weight:650; color:#0d9488; text-decoration:none;">
                 Inspecter les chambres et lits sur le plan →
             </a>
