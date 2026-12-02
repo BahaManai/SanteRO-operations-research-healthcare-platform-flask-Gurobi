@@ -100,6 +100,7 @@ def test_route_affiche_formulaire_et_transmet_les_parametres(monkeypatch):
     assert "Générer le planning" in page.get_data(as_text=True)
     assert "+ Ajouter un infirmier" in page.get_data(as_text=True)
     assert "Modifier" in page.get_data(as_text=True)
+    assert "I1 – Infirmier Test" in page.get_data(as_text=True)
     assert 'data-contract="Temps partiel"' in page.get_data(as_text=True)
     assert 'data-days-max="4"' in page.get_data(as_text=True)
     assert 'data-hours-max="32"' in page.get_data(as_text=True)
@@ -166,7 +167,7 @@ def test_charge_registre_utf8_avec_bom_et_separateur_semicolon(tmp_path, monkeyp
     assert "Registre du personnel à compléter" not in page.get_data(as_text=True)
 
 
-def test_registre_absent_est_explique_sans_personnel_fictif(monkeypatch):
+def test_registre_absent_est_explique_sans_personnel_fictif(monkeypatch, tmp_path):
     from app import create_app
     from routes import m6_routes
 
@@ -174,6 +175,7 @@ def test_registre_absent_est_explique_sans_personnel_fictif(monkeypatch):
         raise FileNotFoundError("Le fichier data/personnel.csv est absent.")
 
     monkeypatch.setattr(m6_routes, "_charger_personnel", registre_absent)
+    monkeypatch.setattr(m6_routes, "EXCHANGE_STORE", tmp_path / "m6_exchange_store.json")
     page = create_app().test_client().get("/m6/")
 
     assert page.status_code == 200
@@ -265,3 +267,212 @@ def test_interface_enregistre_et_recharge_un_infirmier(tmp_path, monkeypatch):
     reponse = client.post("/m6/", data=modification, follow_redirects=True)
     assert "Amel-Sana" in reponse.get_data(as_text=True)
     assert len(m6_routes._charger_personnel()) == 1
+
+
+def _plan_pour_echange(tmp_path, monkeypatch, assignments, besoins, *, max_heures=None,
+                       indisponibilites=None, heures_services=None, extra_assignments=()):
+    from app import create_app
+    from routes import m6_routes
+
+    monkeypatch.setattr(m6_routes, "EXCHANGE_STORE", tmp_path / "m6_exchange_store.json")
+    staff = [
+        {"id": "A", "nom": "Alpha", "prenom": "Aya", "contrat": "Plein temps",
+         "max_jours_semaine": 5, "max_heures_semaine": (max_heures or {}).get("A", 40),
+         "indisponibilites": (indisponibilites or {}).get("A", [])},
+        {"id": "B", "nom": "Bravo", "prenom": "Bilel", "contrat": "Temps partiel",
+         "max_jours_semaine": 5, "max_heures_semaine": (max_heures or {}).get("B", 40),
+         "indisponibilites": (indisponibilites or {}).get("B", [])},
+    ]
+    besoins_min = {service: [0] * 7 for service in SERVICES}
+    for jour, service in besoins:
+        besoins_min[service][jour] += 1
+    contexte = {
+        "nb_jours": 7, "nb_infirmiers": 2, "infirmiers": staff,
+        "besoins_min": besoins_min, "couts_services": {"matin": 1, "soir": 1.15, "nuit": 1.5},
+        "heures_services": heures_services or {"matin": 8, "soir": 8, "nuit": 8},
+        "penalite_preferences": 10, "preferences": [], "limite_temps": 5, "nb_workers": 1,
+        "max_jours_semaine": 5, "max_heures_semaine": 40,
+    }
+    fixed = [{"infirmier": person["id"], "jour": day, "service": None}
+             for person in staff for day in range(7)]
+    for person, (day, service) in zip(staff, assignments):
+        fixed[staff.index(person) * 7 + day]["service"] = service
+    for person_id, day, service in extra_assignments:
+        person_index = next(i for i, person in enumerate(staff) if person["id"] == person_id)
+        fixed[person_index * 7 + day]["service"] = service
+    contexte["affectations_fixes"] = fixed
+    resultat = solve({}, contexte)
+    assert resultat["statut"] == "optimal"
+    plan_id = m6_routes._sauvegarder_planning(contexte, resultat)
+    return create_app().test_client(), m6_routes, plan_id, resultat
+
+
+def _creer_echange(client, plan_id, demandeur, poste_a, destinataire, poste_b):
+    reponse = client.post("/m6/", data={
+        "action": "exchange_create", "plan_id": plan_id,
+        "demandeur": demandeur, "poste_demandeur": f"{poste_a[0]}|{poste_a[1]}",
+        "destinataire": destinataire, "poste_destinataire": f"{poste_b[0]}|{poste_b[1]}",
+        "motif": "Contrainte familiale", "commentaire": "Demande de test",
+    })
+    return reponse
+
+
+def _repondre_echange(client, request_id, actor_id, action="accept"):
+    return client.post("/m6/", data={
+        "action": f"exchange_{action}", "request_id": request_id, "actor_id": actor_id,
+    })
+
+
+def test_echange_valide_recalcule_heures_nuits_et_historique(tmp_path, monkeypatch):
+    client, routes_m6, plan_id, _ = _plan_pour_echange(
+        tmp_path, monkeypatch, [(0, "matin"), (0, "nuit")],
+        [(0, "matin"), (0, "nuit")], heures_services={"matin": 8, "soir": 8, "nuit": 10},
+    )
+    assert _creer_echange(client, plan_id, "A", (0, "matin"), "B", (0, "nuit")).status_code == 302
+    store = routes_m6._lire_echanges()
+    demande = store["requests"][0]
+
+    assert _repondre_echange(client, demande["id"], "B").status_code == 302
+    store = routes_m6._lire_echanges()
+    demande = store["requests"][0]
+    assert demande["status"] == "validated"
+    assert [event["status"] for event in demande["events"]] == ["pending", "accepted", "validated"]
+    solution = store["active_plan"]["result"]["solution"]
+    planning = {row["infirmier"]: row["jours"] for row in solution["planning"]}
+    assert planning["A"][0] == "nuit" and planning["B"][0] == "matin"
+    original_planning = {row["infirmier"]: row["jours"]
+                         for row in store["active_plan"]["original_result"]["solution"]["planning"]}
+    assert original_planning["A"][0] == "matin" and original_planning["B"][0] == "nuit"
+    assert solution["heures_par_infirmier"] == {"A": 10.0, "B": 8.0}
+    assert solution["nuits_par_infirmier"] == {"A": 1, "B": 0}
+    assert demande["offer"]["reason"] == "Contrainte familiale"
+    assert demande["resulting_assignments"]["A"] == {"day": 0, "service": "nuit"}
+    page = client.get("/m6/")
+    assert "Demandes et historique des échanges" in page.get_data(as_text=True)
+    assert "Échange appliqué" in page.get_data(as_text=True)
+    assert "Échange accepté : toutes les contraintes du planning sont respectées." in page.get_data(as_text=True)
+    assert "A – Aya Alpha" in page.get_data(as_text=True)
+    assert "B – Bilel Bravo" in page.get_data(as_text=True)
+    _repondre_echange(client, demande["id"], "B")
+    assert routes_m6._lire_echanges()["active_plan"]["result"]["solution"]["planning"] == solution["planning"]
+
+
+def test_refus_annulation_et_demandes_en_double(tmp_path, monkeypatch):
+    client, routes_m6, plan_id, _ = _plan_pour_echange(
+        tmp_path, monkeypatch, [(0, "matin"), (0, "soir")], [(0, "matin"), (0, "soir")],
+    )
+    assert _creer_echange(client, plan_id, "A", (0, "matin"), "B", (0, "soir")).status_code == 302
+    store = routes_m6._lire_echanges()
+    demande = store["requests"][0]
+    page = client.get("/m6/").get_data(as_text=True)
+    assert 'id="m6-picker-dialog"' in page
+    assert 'id="m6-own-summary"' in page
+    assert '"A|0|matin"' in page and '"B|0|soir"' in page
+    doublon = _creer_echange(client, plan_id, "A", (0, "matin"), "B", (0, "soir"))
+    assert doublon.status_code == 200
+    assert "Une des affectations appartient" in doublon.get_data(as_text=True)
+    assert _repondre_echange(client, demande["id"], "B", "decline").status_code == 302
+    assert routes_m6._lire_echanges()["requests"][0]["status"] == "declined"
+
+    # Nouvelle demande en attente annulée par son demandeur.
+    plan = routes_m6._lire_echanges()["active_plan"]
+    assert _creer_echange(client, plan["id"], "A", (0, "matin"), "B", (0, "soir")).status_code == 302
+    nouvelle = routes_m6._lire_echanges()["requests"][-1]
+    assert _repondre_echange(client, nouvelle["id"], "A", "cancel").status_code == 302
+    assert routes_m6._lire_echanges()["requests"][-1]["status"] == "cancelled"
+
+
+def test_une_nouvelle_version_perime_les_demandes_en_attente(tmp_path, monkeypatch):
+    client, routes_m6, plan_id, _ = _plan_pour_echange(
+        tmp_path, monkeypatch, [(0, "matin"), (0, "soir")], [(0, "matin"), (0, "soir")],
+    )
+    assert _creer_echange(client, plan_id, "A", (0, "matin"), "B", (0, "soir")).status_code == 302
+    store = routes_m6._lire_echanges()
+    next_id = routes_m6._sauvegarder_planning(store["active_plan"]["context"], store["active_plan"]["result"])
+    updated = routes_m6._lire_echanges()
+    assert next_id != plan_id
+    assert updated["requests"][0]["status"] == "rejected_system"
+    assert "planning a changé" in updated["requests"][0]["message"]
+
+
+def test_echange_entre_jours_conserve_la_couverture_minimale(tmp_path, monkeypatch):
+    client, routes_m6, plan_id, original = _plan_pour_echange(
+        tmp_path, monkeypatch, [(0, "matin"), (1, "soir")], [(0, "matin"), (1, "soir")],
+    )
+    assert _creer_echange(client, plan_id, "A", (0, "matin"), "B", (1, "soir")).status_code == 302
+    demande = routes_m6._lire_echanges()["requests"][0]
+    _repondre_echange(client, demande["id"], "B")
+    store = routes_m6._lire_echanges()
+
+    assert store["requests"][0]["status"] == "validated"
+    swapped = {row["infirmier"]: row["jours"] for row in store["active_plan"]["result"]["solution"]["planning"]}
+    assert swapped["A"][0] is None and swapped["A"][1] == "soir"
+    assert swapped["B"][0] == "matin" and swapped["B"][1] is None
+    assert store["active_plan"]["original_result"]["solution"]["planning"] == original["solution"]["planning"]
+
+
+def test_echange_qui_creerait_deux_postes_le_meme_jour_est_refuse(tmp_path, monkeypatch):
+    client, routes_m6, plan_id, original = _plan_pour_echange(
+        tmp_path, monkeypatch, [(0, "matin"), (0, "nuit")],
+        [(0, "matin"), (0, "nuit"), (1, "soir")],
+        extra_assignments=[("A", 1, "soir")],
+    )
+    assert _creer_echange(client, plan_id, "A", (1, "soir"), "B", (0, "nuit")).status_code == 302
+    demande = routes_m6._lire_echanges()["requests"][0]
+    _repondre_echange(client, demande["id"], "B")
+    store = routes_m6._lire_echanges()
+
+    assert store["requests"][0]["status"] == "rejected_system"
+    assert "deux affectations le même jour" in store["requests"][0]["message"]
+    assert store["active_plan"]["result"]["solution"]["planning"] == original["solution"]["planning"]
+
+
+def test_libelle_infirmier_garde_l_id_et_gere_les_noms_absents():
+    from routes.m6_routes import _libelle_personnel
+
+    assert _libelle_personnel({"id": "I1", "prenom": "eya", "nom": "abbes"}) == "I1 – Eya Abbes"
+    assert _libelle_personnel({"id": "I9", "prenom": "", "nom": ""}) == "I9"
+
+
+def test_echange_qui_rompt_le_repos_apres_nuit_est_refuse(tmp_path, monkeypatch):
+    client, routes_m6, plan_id, original = _plan_pour_echange(
+        tmp_path, monkeypatch, [(1, "matin"), (2, "soir")],
+        [(0, "nuit"), (1, "matin"), (2, "soir")],
+        extra_assignments=[("B", 0, "nuit")],
+    )
+    assert _creer_echange(client, plan_id, "A", (1, "matin"), "B", (2, "soir")).status_code == 302
+    demande = routes_m6._lire_echanges()["requests"][0]
+    _repondre_echange(client, demande["id"], "B")
+    store = routes_m6._lire_echanges()
+
+    assert store["requests"][0]["status"] == "rejected_system"
+    assert "repos obligatoire après une nuit" in store["requests"][0]["message"]
+    assert store["active_plan"]["result"]["solution"]["planning"] == original["solution"]["planning"]
+
+
+@pytest.mark.parametrize(
+    "assignments,needs,max_hours,unavailable,hours,requester,recipient,reason",
+    [
+        ([(0, "matin"), (0, "soir")], [(0, "matin"), (0, "soir")], {"A": 8, "B": 10}, None,
+         {"matin": 8, "soir": 10, "nuit": 8}, "A", "B", "heures"),
+        ([(0, "matin"), (1, "soir")], [(0, "matin"), (1, "soir")], None, {"A": [1]},
+         None, "A", "B", "indisponibilités"),
+    ],
+)
+def test_echange_invalide_est_rejete_sans_modifier_le_planning(
+    tmp_path, monkeypatch, assignments, needs, max_hours, unavailable, hours,
+    requester, recipient, reason,
+):
+    client, routes_m6, plan_id, original = _plan_pour_echange(
+        tmp_path, monkeypatch, assignments, needs, max_heures=max_hours,
+        indisponibilites=unavailable, heures_services=hours,
+    )
+    assignment_by_id = dict(zip(("A", "B"), assignments))
+    assert _creer_echange(client, plan_id, requester, assignment_by_id[requester],
+                          recipient, assignment_by_id[recipient]).status_code == 302
+    demande = routes_m6._lire_echanges()["requests"][0]
+    _repondre_echange(client, demande["id"], recipient)
+    store = routes_m6._lire_echanges()
+    assert store["requests"][0]["status"] == "rejected_system"
+    assert reason in store["requests"][0]["message"]
+    assert store["active_plan"]["result"]["solution"]["planning"] == original["solution"]["planning"]
