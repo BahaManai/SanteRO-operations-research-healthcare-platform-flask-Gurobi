@@ -139,9 +139,10 @@
 
 {% block extra_js %}
 <script src="https://cdnjs.cloudflare.com/ajax/libs/gsap/3.12.5/gsap.min.js"></script>
+<script type="application/json" id="m7-saved-hospital-data">{{ saved_hospital_json | safe }}</script>
 <script>
     window.M7_BOOT_DATA = {
-        savedHospital: {{ saved_hospital_json | safe }},
+        savedHospital: JSON.parse(document.getElementById("m7-saved-hospital-data").textContent),
         affectationUrl: "{{ url_for('m7.page_affectation_m7') }}",
         hopitalPlanUrl: "{{ url_for('m7.page_hopital_plan_m7') }}"
     };
