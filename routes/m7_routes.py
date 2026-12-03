@@ -3884,7 +3884,7 @@ def resultats_m7():
 
 
 # ==============================================================================
-# CALENDRIER ANNUEL DE L'HÔPITAL & AFFECTATION PROGRAMMÉE (NON URGENTE)
+# CALENDRIER ANNUEL DE L'HÔPITAL & AFFECTATION PROGRAMMÉE
 # ==============================================================================
 
 MONTHS_FR = (
@@ -4315,7 +4315,7 @@ def api_lits_disponibles_periode():
 
 @bp.route("/affectation-programmee", methods=["GET", "POST"])
 def page_affectation_programmee_m7():
-    """Page dédiée : Affectation programmée (non urgente) sur une date et une durée choisies."""
+    """Page dédiée : Affectation programmée sur une date et une durée choisies."""
     from datetime import timedelta
     from flask import redirect, url_for
 
