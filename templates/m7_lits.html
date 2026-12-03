@@ -49,8 +49,8 @@
                 <p>{{ saved_hospital.nom_etablissement or "Aucun établissement configuré" }}{% if saved_hospital.derniere_mise_a_jour %} · Dernière mise à jour ({{ saved_hospital.derniere_mise_a_jour }}){% endif %}</p>
             </div>
             <div class="m7-hero-actions">
-                <a href="{{ url_for('m7.page_hopital_plan_m7', config='1') }}" class="m7-btn m7-btn-outline" style="padding:0.58rem 1.05rem;">
-                    <i class="fa-solid fa-hospital-user" aria-hidden="true"></i> Saisir / Importer l'Hôpital
+                <a href="{{ url_for('m7.page_patients_m7') }}" class="m7-btn m7-btn-outline" style="padding:0.58rem 1.05rem;">
+                    <i class="fa-solid fa-users" aria-hidden="true"></i> Liste des Patients
                 </a>
                 <a href="{{ url_for('m7.page_hopital_plan_m7') }}" class="m7-btn m7-btn-navy" style="padding:0.58rem 1.1rem;">
                     <i class="fa-solid fa-hospital" aria-hidden="true"></i> Visualiser l'Hôpital
@@ -104,7 +104,7 @@
     <!-- 2. ÉTAT DE VIGILANCE & ALERTES -->
     <section class="m7-vigilance-banner" id="m7-alerts-module" aria-label="État de vigilance et alertes">
         <h2>
-            <span><i class="fa-solid fa-triangle-exclamation" aria-hidden="true"></i> État de vigilance & Alertes</span>
+            <span><i class="fa-solid fa-triangle-exclamation" style="color:#eab308; margin-right:0.3rem;" aria-hidden="true"></i> État de vigilance & Alertes</span>
             <a href="{{ url_for('m7.page_hopital_plan_m7') }}" style="font-size:0.8rem; font-weight:650; color:#0d9488; text-decoration:none;">
                 Inspecter les chambres et lits sur le plan →
             </a>

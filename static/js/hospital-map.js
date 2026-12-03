@@ -158,15 +158,23 @@
             }
 
             if (bed.occupied) {
+                const fullName = (bed.occupant_prenom || bed.occupant_nom)
+                    ? `${bed.occupant_prenom || ""} ${bed.occupant_nom || ""}`.trim()
+                    : (bed.occupant_name || "Patient hospitalisé");
+                const gCode = String(bed.occupied_gender || "").toUpperCase();
+                const gLabel = gCode === "F" ? "Femme" : (gCode === "M" ? "Homme" : "Non précisé");
                 return {
                     code: "occupied",
                     isNewAllocation: false,
                     label: bed.occupied_isolation ? "Occupé (Isolement actif)" : "Occupé",
-                    patientName: bed.occupant_name || "Patient hospitalisé",
-                    patientId: "HOSP-ACTUEL",
+                    patientName: fullName,
+                    patientAge: bed.occupant_age ?? null,
+                    patientGenderLabel: gLabel,
+                    patientId: bed.occupant_id || "HOSP-ACTUEL",
                     urgency: bed.occupied_isolation ? 9 : 5,
-                    arrivalDay: "J1 (Présent)",
-                    dischargeDay: "En cours de suivi",
+                    arrivalDay: bed.admission_date || "Date d'entrée non renseignée",
+                    dischargeDay: bed.expected_discharge_date || "Non précisée",
+                    stayDuration: bed.stay_duration || null,
                     isolationActive: Boolean(bed.occupied_isolation)
                 };
             }
@@ -921,10 +929,12 @@
                 <div class="m7-drawer-section">
                     <h4>Patient assigné</h4>
                     <div class="m7-kv-list">
-                        <div class="m7-kv-row"><span>Identité / Dossier</span><strong>${eff.patientName}</strong></div>
-                        <div class="m7-kv-row"><span>Degré d'urgence</span><strong>Priorité ${eff.urgency || "—"}/10</strong></div>
-                        <div class="m7-kv-row"><span>Date d'arrivée / Admission</span><strong>${eff.admissionDay ? "Jour " + eff.admissionDay : eff.arrivalDay}</strong></div>
-                        <div class="m7-kv-row"><span>Sortie prévisionnelle</span><strong>${typeof eff.dischargeDay === "number" ? "Jour " + eff.dischargeDay : eff.dischargeDay}</strong></div>
+                        <div class="m7-kv-row"><span>Nom & Prénom</span><strong>${eff.patientName}</strong></div>
+                        ${eff.patientAge !== null && eff.patientAge !== undefined ? `<div class="m7-kv-row"><span>Âge</span><strong>${eff.patientAge} ans</strong></div>` : ""}
+                        ${eff.patientGenderLabel ? `<div class="m7-kv-row"><span>Sexe</span><strong>${eff.patientGenderLabel}</strong></div>` : ""}
+                        <div class="m7-kv-row"><span>Date d'entrée</span><strong>${eff.admissionDay ? "Jour " + eff.admissionDay : eff.arrivalDay}</strong></div>
+                        ${eff.stayDuration ? `<div class="m7-kv-row"><span>Durée estimée</span><strong>${eff.stayDuration} jour(s)</strong></div>` : ""}
+                        <div class="m7-kv-row"><span>Sortie estimée</span><strong>${typeof eff.dischargeDay === "number" ? "Jour " + eff.dischargeDay : eff.dischargeDay}</strong></div>
                     </div>
                 </div>
                 `

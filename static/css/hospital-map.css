@@ -42,6 +42,10 @@
     overflow-x: clip;
 }
 
+.m7-cc-shell [hidden] {
+    display: none !important;
+}
+
 /* Prevent horizontal scrollbar across all M7 pages while allowing full-width top header */
 html:has(.m7-cc-shell),
 body:has(.m7-cc-shell) {

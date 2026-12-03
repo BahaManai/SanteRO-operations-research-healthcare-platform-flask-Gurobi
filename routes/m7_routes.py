@@ -3,7 +3,7 @@
 import copy
 import csv
 import json
-from datetime import datetime
+from datetime import datetime, timedelta
 from io import StringIO
 from json import JSONDecodeError
 from pathlib import Path
@@ -421,6 +421,7 @@ EMPTY_HOSPITAL_STATE = {
     "lits": [],
     "patients_attente_urgences": [],
     "historique_urgences": [],
+    "patients_sortis": [],
 }
 
 
@@ -434,6 +435,7 @@ def load_saved_hospital() -> dict:
                 content.setdefault("blocs", [])
                 content.setdefault("patients_attente_urgences", [])
                 content.setdefault("historique_urgences", [])
+                content.setdefault("patients_sortis", [])
                 return content
         except (JSONDecodeError, OSError):
             pass
@@ -1440,6 +1442,7 @@ def _render_m7_hospital_page(
         saved_hospital_json=json.dumps(saved_hospital, ensure_ascii=False),
         all_services=all_services,
         current_date_str=current_date_str,
+        today_iso=datetime.now().strftime("%Y-%m-%d"),
         error=error,
         flash_success=flash_success,
         active_editor_tab=resolved_tab,
@@ -1481,6 +1484,13 @@ def _render_m7_affectation_page(
             "pediatrie",
         }
     )
+    prefill_patient = None
+    req_pid = (request.args.get("patient_id") or "").strip()
+    if req_pid:
+        prefill_patient = next(
+            (p for p in saved_hospital.get("patients_attente_urgences", []) if str(p.get("id", "")) == req_pid),
+            None,
+        )
     return render_template(
         "m7_affectation.html",
         patients=patients,
@@ -1500,6 +1510,8 @@ def _render_m7_affectation_page(
         saved_hospital_json=json.dumps(saved_hospital, ensure_ascii=False),
         all_services=all_services,
         current_date_str=current_date_str,
+        today_iso=datetime.now().strftime("%Y-%m-%d"),
+        prefill_patient=prefill_patient,
         error=error,
         flash_success=flash_success,
         active_tab=active_tab,
@@ -1618,19 +1630,41 @@ def modifier_etat_lit_sauvegarde():
         target["available"] = True
         target["occupied"] = False
         target["occupant_name"] = ""
+        target["occupant_nom"] = ""
+        target["occupant_prenom"] = ""
+        target["occupant_age"] = None
+        target["occupant_id"] = ""
         target["occupied_gender"] = ""
         target["occupied_isolation"] = False
         target["unavailable_days"] = ""
+        target["admission_date"] = ""
+        target["admission_date_iso"] = ""
+        target["stay_duration"] = None
+        target["expected_discharge_date"] = ""
+        target["expected_discharge_iso"] = ""
     elif new_status == "maintenance":
         target["available"] = False
         target["occupied"] = False
         target["occupant_name"] = "En maintenance"
+        target["occupant_nom"] = ""
+        target["occupant_prenom"] = ""
+        target["occupant_age"] = None
+        target["occupant_id"] = ""
         target["occupied_gender"] = ""
         target["occupied_isolation"] = False
+        target["admission_date"] = ""
+        target["admission_date_iso"] = ""
+        target["stay_duration"] = None
+        target["expected_discharge_date"] = ""
+        target["expected_discharge_iso"] = ""
     elif new_status == "occupied":
         target["available"] = True
         target["occupied"] = True
         target["occupant_name"] = request.form.get("occupant_name", "Patient hospitalisé").strip() or "Patient hospitalisé"
+        if not target.get("admission_date"):
+            now_dt = datetime.now()
+            target["admission_date"] = now_dt.strftime("%d/%m/%Y")
+            target["admission_date_iso"] = now_dt.strftime("%Y-%m-%d")
 
     save_hospital_state(state)
     if request.headers.get("X-Requested-With") == "XMLHttpRequest":
@@ -2782,12 +2816,325 @@ def simuler_crise_what_if():
     )
 
 
+def _parse_admission_and_discharge_dates(raw_entry_date: str | None, raw_stay: str | None) -> tuple[str, str, int | None, str, str]:
+    """Calcule la date d'entrée (JJ/MM/AAAA et ISO), la durée optionnelle et la date de sortie estimée (JJ/MM/AAAA et ISO)."""
+    entry_dt = datetime.now()
+    if raw_entry_date and str(raw_entry_date).strip():
+        try:
+            entry_dt = datetime.strptime(str(raw_entry_date).strip(), "%Y-%m-%d")
+        except ValueError:
+            pass
+    date_entree_fr = entry_dt.strftime("%d/%m/%Y")
+    date_entree_iso = entry_dt.strftime("%Y-%m-%d")
+
+    duree_jours: int | None = None
+    if raw_stay is not None and str(raw_stay).strip() != "":
+        try:
+            parsed_days = int(float(str(raw_stay).strip()))
+            if parsed_days >= 1:
+                duree_jours = parsed_days
+        except ValueError:
+            duree_jours = None
+
+    if duree_jours:
+        out_dt = entry_dt + timedelta(days=duree_jours)
+        date_sortie_fr = out_dt.strftime("%d/%m/%Y")
+        date_sortie_iso = out_dt.strftime("%Y-%m-%d")
+    else:
+        date_sortie_fr = ""
+        date_sortie_iso = ""
+    return date_entree_fr, date_entree_iso, duree_jours, date_sortie_fr, date_sortie_iso
+
+
+def _parse_patient_age(raw_age: str | int | None) -> int | None:
+    if raw_age is None or str(raw_age).strip() == "":
+        return None
+    try:
+        val = int(float(str(raw_age).strip()))
+        return val if 0 <= val <= 130 else None
+    except ValueError:
+        return None
+
+
+def _gender_label(code: str | None) -> str:
+    c = str(code or "").strip().upper()
+    if c == "F":
+        return "Femme"
+    if c == "M":
+        return "Homme"
+    return "Non précisé"
+
+
+def _build_hospital_patients_registry(state: dict) -> list[dict]:
+    """Construit la liste unifiée des patients (Affectés, En attente, Sortis) pour /m7/patients."""
+    records: list[dict] = []
+
+    # 1. Patients actuellement affectés dans un lit occupé
+    for b in state.get("lits", []):
+        if not b.get("occupied"):
+            continue
+        nom = str(b.get("occupant_nom") or "").strip()
+        prenom = str(b.get("occupant_prenom") or "").strip()
+        full_name = f"{prenom} {nom}".strip() if (nom or prenom) else str(b.get("occupant_name") or "Patient hospitalisé").strip()
+        if not nom and full_name:
+            nom = full_name
+        pid = str(b.get("occupant_id") or "").strip() or f"LIT-{b['id']}"
+        gender_code = str(b.get("occupied_gender") or "").strip().upper()
+        records.append(
+            {
+                "id": pid,
+                "nom": nom,
+                "prenom": prenom,
+                "nom_complet": full_name,
+                "age": b.get("occupant_age"),
+                "sexe": gender_code,
+                "sexe_label": _gender_label(gender_code),
+                "service": b.get("service", ""),
+                "bloc": b.get("bloc", ""),
+                "chambre": b.get("room_id", ""),
+                "lit_id": b.get("id", ""),
+                "date_entree": b.get("admission_date") or "",
+                "date_entree_iso": b.get("admission_date_iso") or "",
+                "duree_jours": b.get("stay_duration"),
+                "date_sortie": b.get("expected_discharge_date") or "",
+                "date_sortie_iso": b.get("expected_discharge_iso") or "",
+                "etat": "affecte",
+                "etat_label": "Affecté",
+                "motif_attente": "",
+            }
+        )
+
+    # 2. Patients en liste d'attente
+    for wp in state.get("patients_attente_urgences", []):
+        nom = str(wp.get("nom_famille") or wp.get("nom") or "").strip()
+        prenom = str(wp.get("prenom") or "").strip()
+        full_name = f"{prenom} {nom}".strip() if prenom and nom and not nom.lower().startswith(prenom.lower()) else (nom or prenom or str(wp.get("id", "")))
+        gender_code = str(wp.get("gender") or wp.get("sexe") or "").strip().upper()
+        records.append(
+            {
+                "id": str(wp.get("id") or ""),
+                "nom": nom or full_name,
+                "prenom": prenom,
+                "nom_complet": full_name,
+                "age": wp.get("age"),
+                "sexe": gender_code,
+                "sexe_label": _gender_label(gender_code),
+                "service": wp.get("service", ""),
+                "bloc": "",
+                "chambre": "",
+                "lit_id": "",
+                "date_entree": wp.get("admission_date") or "",
+                "date_entree_iso": wp.get("admission_date_iso") or "",
+                "duree_jours": wp.get("stay_duration"),
+                "date_sortie": wp.get("expected_discharge_date") or "",
+                "date_sortie_iso": wp.get("expected_discharge_iso") or "",
+                "etat": "en_attente",
+                "etat_label": "En attente",
+                "motif_attente": wp.get("motif_attente") or "",
+            }
+        )
+
+    # 3. Patients sortis
+    for dp in state.get("patients_sortis", []):
+        nom = str(dp.get("nom") or "").strip()
+        prenom = str(dp.get("prenom") or "").strip()
+        full_name = str(dp.get("nom_complet") or f"{prenom} {nom}".strip() or dp.get("id", "")).strip()
+        gender_code = str(dp.get("sexe") or "").strip().upper()
+        records.append(
+            {
+                "id": str(dp.get("id") or ""),
+                "nom": nom or full_name,
+                "prenom": prenom,
+                "nom_complet": full_name,
+                "age": dp.get("age"),
+                "sexe": gender_code,
+                "sexe_label": _gender_label(gender_code),
+                "service": dp.get("service", ""),
+                "bloc": dp.get("bloc", ""),
+                "chambre": dp.get("chambre", ""),
+                "lit_id": dp.get("lit_id", ""),
+                "date_entree": dp.get("date_entree") or "",
+                "date_entree_iso": dp.get("date_entree_iso") or "",
+                "duree_jours": dp.get("duree_jours"),
+                "date_sortie": dp.get("date_sortie") or "",
+                "date_sortie_iso": dp.get("date_sortie_iso") or "",
+                "etat": "sorti",
+                "etat_label": "Sorti",
+                "motif_attente": "",
+            }
+        )
+
+    return records
+
+
+@bp.route("/patients", methods=["GET"])
+def page_patients_m7():
+    """Page dédiée : Liste complète des patients (Affectés, En attente, Sortis) avec filtres, tri et actions."""
+    state = load_saved_hospital()
+    patients_list = _build_hospital_patients_registry(state)
+    counts = {
+        "total": len(patients_list),
+        "affectes": sum(1 for p in patients_list if p["etat"] == "affecte"),
+        "en_attente": sum(1 for p in patients_list if p["etat"] == "en_attente"),
+        "sortis": sum(1 for p in patients_list if p["etat"] == "sorti"),
+    }
+    return render_template(
+        "m7_patients.html",
+        saved_hospital=state,
+        patients_list=patients_list,
+        patients_json=json.dumps(patients_list, ensure_ascii=False),
+        counts=counts,
+        flash_success=request.args.get("msg"),
+        error=request.args.get("err"),
+    )
+
+
+@bp.route("/patients/sortie", methods=["POST"])
+def sortie_patient_m7():
+    """Enregistre la sortie d'un patient hospitalisé, libère son lit et conserve sa date de sortie."""
+    from flask import redirect, url_for
+
+    state = load_saved_hospital()
+    bed_id = (request.form.get("bed_id") or "").strip()
+    target = next((b for b in state.get("lits", []) if b["id"] == bed_id and b.get("occupied")), None)
+    if target is None:
+        return redirect(url_for("m7.page_patients_m7", err=f"Aucun patient actif trouvé sur le lit {bed_id}."))
+
+    now_dt = datetime.now()
+    sortie_fr = now_dt.strftime("%d/%m/%Y")
+    sortie_iso = now_dt.strftime("%Y-%m-%d")
+
+    nom = str(target.get("occupant_nom") or "").strip()
+    prenom = str(target.get("occupant_prenom") or "").strip()
+    full_name = f"{prenom} {nom}".strip() if (nom or prenom) else str(target.get("occupant_name") or "Patient").strip()
+
+    state.setdefault("patients_sortis", []).insert(
+        0,
+        {
+            "id": str(target.get("occupant_id") or f"SORT-{bed_id}"),
+            "nom": nom or full_name,
+            "prenom": prenom,
+            "nom_complet": full_name,
+            "age": target.get("occupant_age"),
+            "sexe": str(target.get("occupied_gender") or "").upper(),
+            "service": target.get("service", ""),
+            "bloc": target.get("bloc", ""),
+            "chambre": target.get("room_id", ""),
+            "lit_id": bed_id,
+            "date_entree": target.get("admission_date") or "",
+            "date_entree_iso": target.get("admission_date_iso") or "",
+            "duree_jours": target.get("stay_duration"),
+            "date_sortie": sortie_fr,
+            "date_sortie_iso": sortie_iso,
+        },
+    )
+
+    target["available"] = True
+    target["occupied"] = False
+    target["occupant_name"] = ""
+    target["occupant_nom"] = ""
+    target["occupant_prenom"] = ""
+    target["occupant_age"] = None
+    target["occupant_id"] = ""
+    target["occupied_gender"] = ""
+    target["occupied_isolation"] = False
+    target["unavailable_days"] = ""
+    target["admission_date"] = ""
+    target["admission_date_iso"] = ""
+    target["stay_duration"] = None
+    target["expected_discharge_date"] = ""
+    target["expected_discharge_iso"] = ""
+
+    save_hospital_state(state)
+    return redirect(
+        url_for(
+            "m7.page_patients_m7",
+            msg=f"Sortie enregistrée pour {full_name} le {sortie_fr} — le lit {bed_id} est désormais disponible.",
+        )
+    )
+
+
 @bp.route("/urgence", methods=["POST"])
 def affecter_urgence_maintenant():
-    """Affecte immédiatement en urgence un patient en se basant sur les données sauvegardées de l'hôpital (Saved Data)."""
+    """Affecte immédiatement en urgence un patient (ou le met en attente) avec synchronisation automatique de l'hôpital."""
     state = load_saved_hospital()
     saved_beds = copy.deepcopy(state.get("lits", []))
+
+    patient_id = (request.form.get("urg_id") or "").strip() or f"URG-{len(state.get('historique_urgences', [])) + 1:02d}"
+    nom_famille = (request.form.get("urg_nom") or "").strip()
+    prenom = (request.form.get("urg_prenom") or "").strip()
+    patient_name = f"{prenom} {nom_famille}".strip() if (nom_famille or prenom) else patient_id
+    if not nom_famille:
+        nom_famille = patient_name
+    age = _parse_patient_age(request.form.get("urg_age"))
+    service = (request.form.get("urg_service") or "cardiologie").strip()
+    urgency = float(request.form.get("urg_urgency") or 10)
+    gender = (request.form.get("urg_gender") or "mixte").strip()
+    gender_code = gender.upper() if gender.upper() in ("F", "M") else ""
+    isolation = _parse_bool(request.form.get("urg_isolation", "false"), "isolement")
+    care_level = float(request.form.get("urg_care_level") or 2)
+    date_entree_fr, date_entree_iso, duree_jours, date_sortie_fr, date_sortie_iso = _parse_admission_and_discharge_dates(
+        request.form.get("urg_entry_date"),
+        request.form.get("urg_stay"),
+    )
+    solver_stay = duree_jours if duree_jours else 1
+    preferred_bed = (request.form.get("urg_preferred_bed") or "").strip()
+    equipments = _parse_list(request.form.get("urg_equipment", ""), "équipements")
+    urg_action = (request.form.get("urg_action") or "assign").strip().lower()
+
     if not saved_beds:
+        if urg_action == "wait":
+            waiting_entry = {
+                "id": patient_id,
+                "nom": patient_name,
+                "nom_famille": nom_famille,
+                "prenom": prenom,
+                "age": age,
+                "service": service,
+                "urgency": urgency,
+                "gender": gender,
+                "isolation_required": isolation,
+                "stay_duration": duree_jours,
+                "admission_date": date_entree_fr,
+                "admission_date_iso": date_entree_iso,
+                "expected_discharge_date": date_sortie_fr,
+                "expected_discharge_iso": date_sortie_iso,
+                "arrival_day": 1,
+                "max_wait": 0,
+                "care_level": care_level,
+                "daily_care_hours": 3,
+                "required_equipment": equipments,
+                "motif_attente": "Aucun lit disponible dans l'hôpital.",
+                "horodatage": datetime.now().strftime("%d/%m/%Y %H:%M"),
+                "origine": "Urgence immédiate",
+            }
+            queue = [p for p in state.get("patients_attente_urgences", []) if p.get("id") != patient_id]
+            queue.insert(0, waiting_entry)
+            state["patients_attente_urgences"] = queue
+            save_hospital_state(state)
+            return render_template(
+                "m7_urgence_confirmation.html",
+                assigned=False,
+                hospital_name=state.get("nom_etablissement", ""),
+                details={
+                    "patient_id": patient_id,
+                    "nom": nom_famille,
+                    "prenom": prenom,
+                    "nom_complet": patient_name,
+                    "age": age,
+                    "sexe": gender_code,
+                    "sexe_label": _gender_label(gender_code),
+                    "service": service,
+                    "bloc": "",
+                    "chambre": "",
+                    "lit_id": "",
+                    "isolement": isolation,
+                    "date_entree": date_entree_fr,
+                    "duree_jours": duree_jours,
+                    "date_sortie_estimee": date_sortie_fr,
+                    "motif_attente": waiting_entry["motif_attente"],
+                },
+            )
         preset = SCENARIO_PRESETS["normal"]
         return _render_m7_affectation_page(
             patients=preset["data"]["patients"],
@@ -2804,40 +3151,29 @@ def affecter_urgence_maintenant():
             active_choice="urgence",
         )
 
-    patient_id = (request.form.get("urg_id") or "").strip() or f"URG-{len(state.get('historique_urgences', [])) + 1:02d}"
-    patient_name = (request.form.get("urg_nom") or "").strip() or patient_id
-    service = (request.form.get("urg_service") or "cardiologie").strip()
-    urgency = float(request.form.get("urg_urgency") or 10)
-    gender = (request.form.get("urg_gender") or "mixte").strip()
-    isolation = _parse_bool(request.form.get("urg_isolation", "false"), "isolement")
-    care_level = float(request.form.get("urg_care_level") or 2)
-    stay_duration = max(1, int(request.form.get("urg_stay") or 2))
-    preferred_bed = (request.form.get("urg_preferred_bed") or "").strip()
-    equipments = _parse_list(request.form.get("urg_equipment", ""), "équipements")
-    save_to_hospital = _parse_bool(request.form.get("urg_save_state", "true"), "sauvegarder")
-
     emergency_patient = {
         "id": patient_id,
         "nom": patient_name,
+        "nom_famille": nom_famille,
+        "prenom": prenom,
+        "age": age,
         "service": service,
         "urgency": urgency,
         "gender": gender,
         "isolation_required": isolation,
-        "stay_duration": stay_duration,
+        "stay_duration": solver_stay,
         "arrival_day": 1,
-        "max_wait": 0,  # Urgence immédiate : Maintenant (Jour 1, 0 attente)
+        "max_wait": 0,
         "care_level": care_level,
         "daily_care_hours": 3,
         "required_equipment": equipments,
         "preferred_bed": preferred_bed,
     }
 
-    # Calculer automatiquement la capacité de chaque chambre de l'hôpital sauvegardé
     room_caps = {}
     for b in saved_beds:
         r_id = b.get("room_id", b["id"])
         room_caps[r_id] = room_caps.get(r_id, 0) + 1
-        # Si un occupant actuel de sexe connu est dans le lit, restreindre la chambre à ce sexe si non-mixte
         if b.get("occupied") and b.get("occupied_gender") in ("F", "M"):
             for mate in saved_beds:
                 if mate.get("room_id") == r_id and not mate.get("occupied"):
@@ -2849,18 +3185,19 @@ def affecter_urgence_maintenant():
         "capacite_chambres": room_caps,
     }
     params = {
-        "horizon_jours": stay_duration,
+        "horizon_jours": solver_stay,
         "fermetures_lits": {},
         "non_mixite_chambres": True,
     }
 
     result = solve(data, params)
-    assigned_bed_id = result["solution"]["affectations"].get(patient_id)
+    assigned_bed_id = None if urg_action == "wait" else result["solution"]["affectations"].get(patient_id)
 
-    saved_confirmation = None
-    waiting_recorded_notice = None
-    if assigned_bed_id and save_to_hospital:
-        # Si ce patient était déjà en file d'attente, on l'en retire puisqu'il vient d'obtenir un lit
+    assigned_bloc = ""
+    assigned_room = ""
+    motif_attente = ""
+
+    if assigned_bed_id:
         state["patients_attente_urgences"] = [
             p for p in state.get("patients_attente_urgences", []) if p.get("id") != patient_id
         ]
@@ -2868,39 +3205,57 @@ def affecter_urgence_maintenant():
             if b["id"] == assigned_bed_id:
                 b["occupied"] = True
                 b["available"] = True
+                b["occupant_id"] = patient_id
+                b["occupant_nom"] = nom_famille
+                b["occupant_prenom"] = prenom
+                b["occupant_age"] = age
                 b["occupant_name"] = f"{patient_name} ({patient_id})"
-                b["occupied_gender"] = gender.upper() if gender.upper() in ("F", "M") else ""
+                b["occupied_gender"] = gender_code
                 b["occupied_isolation"] = isolation
-                bloc_name = b.get("bloc", "")
-                room_name = b.get("room_id", b["id"])
+                b["admission_date"] = date_entree_fr
+                b["admission_date_iso"] = date_entree_iso
+                b["stay_duration"] = duree_jours
+                b["expected_discharge_date"] = date_sortie_fr
+                b["expected_discharge_iso"] = date_sortie_iso
+                assigned_bloc = b.get("bloc", "")
+                assigned_room = b.get("room_id", b["id"])
                 state.setdefault("historique_urgences", []).insert(
                     0,
                     {
-                        "horodatage": datetime.now().strftime("%d/%m %H:%M"),
+                        "horodatage": datetime.now().strftime("%d/%m/%Y %H:%M"),
                         "patient_id": patient_id,
                         "nom": patient_name,
+                        "nom_famille": nom_famille,
+                        "prenom": prenom,
+                        "age": age,
+                        "sexe": gender_code,
+                        "sexe_label": _gender_label(gender_code),
                         "service": service,
                         "urgence": int(urgency),
                         "lit_id": assigned_bed_id,
-                        "bloc": bloc_name,
-                        "chambre": room_name,
+                        "bloc": assigned_bloc,
+                        "chambre": assigned_room,
+                        "date_entree": date_entree_fr,
+                        "duree_jours": duree_jours,
+                        "date_sortie_estimee": date_sortie_fr,
                     },
-                )
-                saved_confirmation = (
-                    f"Affectation d'urgence enregistrée dans l'hôpital : {patient_name} ({patient_id}) "
-                    f"a été placé immédiatement dans le lit {assigned_bed_id} ({bloc_name}, Chambre {room_name})."
                 )
                 break
         save_hospital_state(state)
-    elif not assigned_bed_id and save_to_hospital:
-        motif = (
+    else:
+        motif_attente = (
             result.get("solution", {}).get("motifs_attente", {}).get(patient_id)
             or "Aucun lit compatible disponible immédiatement."
         )
         waiting_entry = {
             **emergency_patient,
-            "motif_attente": motif,
-            "horodatage": datetime.now().strftime("%d/%m %H:%M"),
+            "stay_duration": duree_jours,
+            "admission_date": date_entree_fr,
+            "admission_date_iso": date_entree_iso,
+            "expected_discharge_date": date_sortie_fr,
+            "expected_discharge_iso": date_sortie_iso,
+            "motif_attente": motif_attente,
+            "horodatage": datetime.now().strftime("%d/%m/%Y %H:%M"),
             "origine": "Urgence immédiate",
         }
         queue = [
@@ -2909,38 +3264,29 @@ def affecter_urgence_maintenant():
         queue.insert(0, waiting_entry)
         state["patients_attente_urgences"] = queue
         save_hospital_state(state)
-        waiting_recorded_notice = (
-            f"Aucun lit compatible n'était libre immédiatement : {patient_name} ({patient_id}) "
-            f"a été ajouté automatiquement à la liste d'attente de l'hôpital (visible en Page 1)."
-        )
-
-    scenario_state = {
-        "data": data,
-        "horizon": stay_duration,
-        "fermetures_lits": {},
-        "non_mixite_chambres": True,
-        "preset": "custom",
-    }
-
-    charts = _build_plotly_charts(result, stay_duration)
-    available_services = sorted({b["service"] for b in saved_beds})
-    available_bed_ids = [b["id"] for b in saved_beds if b.get("available", True) and not b.get("occupied", False)]
 
     return render_template(
-        "m7_resultats.html",
-        result=result,
-        mode="urgence_saved",
-        saved_confirmation=saved_confirmation,
-        waiting_recorded_notice=waiting_recorded_notice,
-        what_if_report=None,
-        charts=charts,
-        available_services=available_services,
-        available_bed_ids=available_bed_ids,
-        horizon=stay_duration,
-        nb_patients=1,
-        nb_lits=len(saved_beds),
-        scenario_state_json=json.dumps(scenario_state, ensure_ascii=False),
-        result_json=json.dumps(result, ensure_ascii=False, indent=2),
+        "m7_urgence_confirmation.html",
+        assigned=bool(assigned_bed_id),
+        hospital_name=state.get("nom_etablissement", ""),
+        details={
+            "patient_id": patient_id,
+            "nom": nom_famille,
+            "prenom": prenom,
+            "nom_complet": patient_name,
+            "age": age,
+            "sexe": gender_code,
+            "sexe_label": _gender_label(gender_code),
+            "service": service,
+            "bloc": assigned_bloc,
+            "chambre": assigned_room,
+            "lit_id": assigned_bed_id or "",
+            "isolement": isolation,
+            "date_entree": date_entree_fr,
+            "duree_jours": duree_jours,
+            "date_sortie_estimee": date_sortie_fr,
+            "motif_attente": motif_attente,
+        },
     )
 
 
@@ -3055,6 +3401,19 @@ def api_optimize_live():
                     g = str(p_obj.get("gender", "")).upper()
                     b["occupied_gender"] = g if g in ("F", "M") else ""
                     b["occupied_isolation"] = bool(p_obj.get("isolation_required", False))
+                    d_fr, d_iso, d_stay, d_out, d_out_iso = _parse_admission_and_discharge_dates(
+                        p_obj.get("admission_date_iso"),
+                        p_obj.get("stay_duration"),
+                    )
+                    b["occupant_id"] = pid
+                    b["occupant_nom"] = p_obj.get("nom_famille") or p_obj.get("nom", pid)
+                    b["occupant_prenom"] = p_obj.get("prenom", "")
+                    b["occupant_age"] = p_obj.get("age")
+                    b["admission_date"] = p_obj.get("admission_date") or d_fr
+                    b["admission_date_iso"] = p_obj.get("admission_date_iso") or d_iso
+                    b["stay_duration"] = d_stay
+                    b["expected_discharge_date"] = p_obj.get("expected_discharge_date") or d_out
+                    b["expected_discharge_iso"] = p_obj.get("expected_discharge_iso") or d_out_iso
                     break
         remaining_ids = set(sol.get("liste_attente") or [])
         state["patients_attente_urgences"] = [

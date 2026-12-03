@@ -875,5 +875,157 @@ def test_m7_hospital_manual_entry_and_json_csv_import(tmp_path, monkeypatch):
     assert client.get("/m7/hopital/exporter.json").get_json()["nom_etablissement"] == "Clinique JSON"
 
 
+def test_m7_urgence_confirmation_page_dates_and_optional_duration(tmp_path, monkeypatch):
+    import copy
+    import routes.m7_routes as m7_routes
+
+    temp_saved = tmp_path / "m7_hopital_saved.json"
+    monkeypatch.setattr(m7_routes, "SAVED_HOSPITAL_PATH", temp_saved)
+    m7_routes.save_hospital_state(copy.deepcopy(m7_routes.DEFAULT_SAVED_HOSPITAL))
+    client = create_app().test_client()
+
+    # 1. Avec durée précisée : affiche la date d'entrée et la date de sortie estimée
+    resp_with_stay = client.post(
+        "/m7/urgence",
+        data={
+            "urg_id": "PAT-DATE-1",
+            "urg_nom": "Mme Nadia",
+            "urg_service": "cardiologie",
+            "urg_urgency": "9",
+            "urg_gender": "F",
+            "urg_isolation": "false",
+            "urg_care_level": "2",
+            "urg_entry_date": "2026-12-03",
+            "urg_stay": "4",
+            "urg_equipment": "monitor",
+            "urg_preferred_bed": "L-CAR-02",
+        },
+    )
+    assert resp_with_stay.status_code == 200
+    assert "Affectation effectuée avec succès".encode() in resp_with_stay.data
+    assert b"Mme Nadia" in resp_with_stay.data
+    assert b"L-CAR-02" in resp_with_stay.data
+    assert b"03/12/2026" in resp_with_stay.data
+    assert b"07/12/2026" in resp_with_stay.data
+
+    state1 = m7_routes.load_saved_hospital()
+    bed_car2 = next(b for b in state1["lits"] if b["id"] == "L-CAR-02")
+    assert bed_car2["admission_date"] == "03/12/2026"
+    assert bed_car2["expected_discharge_date"] == "07/12/2026"
+
+    # 2. Sans durée précisée (optionnelle) : pas de date de sortie estimée
+    resp_no_stay = client.post(
+        "/m7/urgence",
+        data={
+            "urg_id": "PAT-DATE-2",
+            "urg_nom": "M. Samir",
+            "urg_service": "urgences",
+            "urg_urgency": "8",
+            "urg_gender": "M",
+            "urg_isolation": "false",
+            "urg_care_level": "2",
+            "urg_entry_date": "2026-12-03",
+            "urg_stay": "",
+            "urg_equipment": "monitor",
+            "urg_preferred_bed": "L-URG-01",
+        },
+    )
+    assert resp_no_stay.status_code == 200
+    assert "Affectation effectuée avec succès".encode() in resp_no_stay.data
+    assert b"03/12/2026" in resp_no_stay.data
+    assert "Non précisée".encode() in resp_no_stay.data
+    assert "Date de sortie estimée".encode() not in resp_no_stay.data
+
+    state2 = m7_routes.load_saved_hospital()
+    bed_urg1 = next(b for b in state2["lits"] if b["id"] == "L-URG-01")
+    assert bed_urg1["admission_date"] == "03/12/2026"
+    assert bed_urg1["expected_discharge_date"] == ""
+
+
+def test_m7_patients_page_identity_filters_discharge_and_prefill(tmp_path, monkeypatch):
+    import copy
+    import routes.m7_routes as m7_routes
+
+    temp_saved = tmp_path / "m7_hopital_saved.json"
+    monkeypatch.setattr(m7_routes, "SAVED_HOSPITAL_PATH", temp_saved)
+    m7_routes.save_hospital_state(copy.deepcopy(m7_routes.DEFAULT_SAVED_HOSPITAL))
+    client = create_app().test_client()
+
+    # 1. Affecter un patient avec Nom, Prénom, Âge, Sexe
+    resp_assign = client.post(
+        "/m7/urgence",
+        data={
+            "urg_id": "PAT-ID-1",
+            "urg_nom": "Benali",
+            "urg_prenom": "Karim",
+            "urg_age": "47",
+            "urg_gender": "M",
+            "urg_service": "urgences",
+            "urg_urgency": "9",
+            "urg_isolation": "false",
+            "urg_care_level": "2",
+            "urg_entry_date": "2026-12-03",
+            "urg_stay": "3",
+            "urg_equipment": "monitor",
+            "urg_preferred_bed": "L-URG-01",
+        },
+    )
+    assert resp_assign.status_code == 200
+    assert b"Karim Benali" in resp_assign.data
+    assert b"47 ans" in resp_assign.data
+    assert b"Homme" in resp_assign.data
+
+    # 2. Mettre un patient en attente
+    resp_wait = client.post(
+        "/m7/urgence",
+        data={
+            "urg_id": "PAT-WAIT-2",
+            "urg_nom": "Mansouri",
+            "urg_prenom": "Sara",
+            "urg_age": "31",
+            "urg_gender": "F",
+            "urg_service": "cardiologie",
+            "urg_urgency": "8",
+            "urg_isolation": "false",
+            "urg_care_level": "2",
+            "urg_entry_date": "2026-12-03",
+            "urg_stay": "",
+            "urg_action": "wait",
+        },
+    )
+    assert resp_wait.status_code == 200
+
+    # 3. Vérifier la page Liste des Patients (/m7/patients)
+    pat_page = client.get("/m7/patients")
+    assert pat_page.status_code == 200
+    assert b"Benali" in pat_page.data
+    assert b"Karim" in pat_page.data
+    assert b"Mansouri" in pat_page.data
+    assert b"Sara" in pat_page.data
+    assert b'id="pat-filter-state"' in pat_page.data
+    assert b'id="pat-filter-entry"' in pat_page.data
+    assert b'id="pat-filter-exit"' in pat_page.data
+    assert b'id="pat-sort-by"' in pat_page.data
+
+    # 4. Vérifier le pré-remplissage depuis le bouton "Affecter" d'un patient en attente
+    prefill_page = client.get("/m7/affectation?choix=urgence&patient_id=PAT-WAIT-2")
+    assert prefill_page.status_code == 200
+    assert b'value="Mansouri"' in prefill_page.data
+    assert b'value="Sara"' in prefill_page.data
+    assert b'value="31"' in prefill_page.data
+
+    # 5. Enregistrer la sortie du patient affecté (POST /m7/patients/sortie)
+    sortie_resp = client.post("/m7/patients/sortie", data={"bed_id": "L-URG-01"}, follow_redirects=True)
+    assert sortie_resp.status_code == 200
+    state_after = m7_routes.load_saved_hospital()
+    bed_urg1 = next(b for b in state_after["lits"] if b["id"] == "L-URG-01")
+    assert bed_urg1["occupied"] is False
+    assert len(state_after["patients_sortis"]) == 1
+    assert state_after["patients_sortis"][0]["nom_complet"] == "Karim Benali"
+    assert state_after["patients_sortis"][0]["age"] == 47
+
+
+
+
 
 

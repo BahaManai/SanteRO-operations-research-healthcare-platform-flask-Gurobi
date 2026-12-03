@@ -123,10 +123,10 @@
     .m7-success { padding: .85rem 1.1rem; margin-bottom: 1rem; border-radius: 10px; background: #ecfdf5; color: #065f46; border: 1px solid #a7f3d0; font-weight: 600; }
 
     /* Urgent Allocation Layout */
-    .m7-urg-grid { display: grid; grid-template-columns: 400px 1fr; gap: 1.2rem; align-items: start; }
-    @media (max-width: 980px) { .m7-urg-grid { grid-template-columns: 1fr; } }
-    .m7-urg-box { background: #ffffff; border: 1px solid #cbd5e1; border-top: 4px solid #e11d48; border-radius: 12px; padding: 1.2rem; box-shadow: 0 4px 12px rgba(15,23,42,.05); }
-    .m7-urg-row2 { display: grid; grid-template-columns: 1fr 1fr; gap: .65rem; }
+    .m7-urg-grid { display: flex; flex-direction: column; gap: 1.25rem; }
+    .m7-urg-box { width: 100%; background: #ffffff; border: 1px solid #cbd5e1; border-top: 4px solid #e11d48; border-radius: 14px; padding: 1.45rem 1.6rem; box-shadow: 0 4px 14px rgba(15,23,42,.05); }
+    .m7-urg-row2 { display: grid; grid-template-columns: 1fr 1fr; gap: .85rem; }
+    @media (max-width: 720px) { .m7-urg-row2 { grid-template-columns: 1fr; } }
     .m7-urg-field { margin-top: .65rem; }
     .m7-urg-field label { display: block; font-size: .8rem; font-weight: 700; color: #1e293b; margin-bottom: .22rem; }
     .m7-urg-field input, .m7-urg-field select { width: 100%; padding: .48rem .6rem; border: 1px solid #cbd5e1; border-radius: 7px; font: inherit; font-size: .86rem; background: #fff; color: #0f172a; }
@@ -138,22 +138,48 @@
         margin-top: 0.75rem;
     }
     .m7-compat-bed {
-        padding: 0.65rem 0.75rem;
-        border-radius: 9px;
+        padding: 0.72rem 0.85rem;
+        border-radius: 10px;
         border: 1.5px solid #cbd5e1;
-        background: #f8fafc;
+        background: #ffffff;
+        color: #0f172a;
         font-size: 0.81rem;
         cursor: pointer;
         transition: all 0.15s ease;
     }
-    .m7-compat-bed.is-match {
-        background: #ecfdf5;
-        border-color: #34d399;
-        color: #065f46;
+    .m7-compat-bed:hover {
+        border-color: #94a3b8;
+        box-shadow: 0 3px 10px rgba(15, 23, 42, 0.06);
     }
-    .m7-compat-bed.is-best {
-        border-color: #0d9488;
-        box-shadow: 0 0 0 3px rgba(13, 148, 136, 0.2);
+    .m7-compat-bed.is-selected {
+        background: #ecfdf5;
+        border-color: #10b981;
+        color: #065f46;
+        box-shadow: 0 0 0 3px rgba(16, 185, 129, 0.22);
+    }
+    .m7-bed-badge {
+        display: inline-flex;
+        align-items: center;
+        padding: 0.14rem 0.5rem;
+        border-radius: 999px;
+        font-size: 0.7rem;
+        font-weight: 750;
+        white-space: nowrap;
+    }
+    .m7-bed-badge.is-available {
+        background: #eff6ff;
+        color: #1d4ed8;
+        border: 1px solid #bfdbfe;
+    }
+    .m7-bed-badge.is-recommended {
+        background: #ecfdf5;
+        color: #047857;
+        border: 1px solid #a7f3d0;
+    }
+    .m7-bed-badge.is-selected {
+        background: #10b981;
+        color: #ffffff;
+        border: 1px solid #059669;
     }
 
     /* Multi-Day Planning Styles */
@@ -214,6 +240,9 @@
                 <a href="{{ url_for('m7.page_m7') }}" class="m7-btn m7-btn-outline">
                     ← Tableau de Bord
                 </a>
+                <a href="{{ url_for('m7.page_patients_m7') }}" class="m7-btn m7-btn-outline">
+                    Liste des Patients
+                </a>
                 <a href="{{ url_for('m7.page_hopital_plan_m7') }}" class="m7-btn m7-btn-outline">
                     <i class="fa-solid fa-hospital" aria-hidden="true"></i> Visualiser l'Hôpital
                 </a>
@@ -239,9 +268,9 @@
             <div class="m7-choice-icon urg"><i class="fa-solid fa-triangle-exclamation" aria-hidden="true"></i></div>
             <div>
                 <span class="m7-choice-tag" style="background:#ffe4e6; color:#be123c;">Choix 1 · Temps réel</span>
-                <strong style="display:block; font-size:1.08rem; color:#0f172a;">Affectation Urgente (Immédiate)</strong>
+                <strong style="display:block; font-size:1.08rem; color:#0f172a;">Affectation Urgente</strong>
                 <span style="display:block; font-size:0.85rem; color:#475569; margin-top:0.25rem; line-height:1.4;">
-                    Placez immédiatement un patient qui arrive en urgence dans le meilleur lit compatible de l'hôpital (Jour 1, attente = 0) et mettez à jour le plan de la Page 1.
+                    Placez immédiatement un patient qui arrive en urgence dans le meilleur lit compatible.
                 </span>
             </div>
         </button>
@@ -251,9 +280,9 @@
             <div class="m7-choice-icon plan"><i class="fa-solid fa-calendar-days" aria-hidden="true"></i></div>
             <div>
                 <span class="m7-choice-tag" style="background:#ccfbf1; color:#0f766e;">Choix 2 · Multi-périodes</span>
-                <strong style="display:block; font-size:1.08rem; color:#0f172a;">Planification Multi-Jours (Optimisation Gurobi)</strong>
+                <strong style="display:block; font-size:1.08rem; color:#0f172a;">Planification Multi-Jours</strong>
                 <span style="display:block; font-size:0.85rem; color:#475569; margin-top:0.25rem; line-height:1.4;">
-                    Planifiez un ensemble de patients sur n'importe quel horizon (1 à 90 jours) par saisie assistée, scénarios types ou import CSV / JSON.
+                    Planifiez un ensemble de patients sur n'importe quel horizon (1 à 90 jours).
                 </span>
             </div>
         </button>
@@ -276,73 +305,96 @@
                 <p style="font-size:0.82rem; color:#475569;">Basé directement sur les {{ saved_summary.total }} lits configurés sur la Page 1.</p>
 
                 <form method="post" action="{{ url_for('m7.affecter_urgence_maintenant') }}" id="emergency-form">
+                    {% set pf = prefill_patient or {} %}
+                    {% set auto_urg_id = pf.id if pf.id else ("URG-%02d"|format((saved_hospital.historique_urgences|length) + 1)) %}
                     <div class="m7-urg-row2">
                         <div class="m7-urg-field">
-                            <label for="urg-id">ID Dossier</label>
-                            <input id="urg-id" name="urg_id" value="URG-{{ '%02d'|format((saved_hospital.historique_urgences|length) + 1) }}" required>
+                            <label for="urg-id">ID Dossier (généré automatiquement)</label>
+                            <input id="urg-id" value="{{ auto_urg_id }}" disabled style="background:#f1f5f9; color:#64748b; cursor:not-allowed;">
+                            <input type="hidden" name="urg_id" value="{{ auto_urg_id }}">
                         </div>
                         <div class="m7-urg-field">
-                            <label for="urg-nom">Nom du patient</label>
-                            <input id="urg-nom" name="urg_nom" placeholder="Ex: M. Karim B." required>
+                            <label for="urg-nom">Nom *</label>
+                            <input id="urg-nom" name="urg_nom" value="{{ pf.nom_famille or pf.nom or '' }}" placeholder="Ex : Benali" required>
+                        </div>
+                    </div>
+
+                    <div class="m7-urg-row2">
+                        <div class="m7-urg-field">
+                            <label for="urg-prenom">Prénom *</label>
+                            <input id="urg-prenom" name="urg_prenom" value="{{ pf.prenom or '' }}" placeholder="Ex : Karim" required>
+                        </div>
+                        <div class="m7-urg-row2" style="margin-top:0;">
+                            <div class="m7-urg-field">
+                                <label for="urg-age">Âge *</label>
+                                <input id="urg-age" name="urg_age" type="number" min="0" max="130" value="{{ pf.age if pf.age is not none and pf.age != '' else '' }}" placeholder="Ex : 45" required>
+                            </div>
+                            <div class="m7-urg-field">
+                                <label for="urg-gender">Sexe *</label>
+                                {% set pf_gender = (pf.gender or 'F')|upper %}
+                                <select id="urg-gender" name="urg_gender" required>
+                                    <option value="F" {% if pf_gender == 'F' %}selected{% endif %}>Femme (F)</option>
+                                    <option value="M" {% if pf_gender == 'M' %}selected{% endif %}>Homme (M)</option>
+                                </select>
+                            </div>
                         </div>
                     </div>
 
                     <div class="m7-urg-row2">
                         <div class="m7-urg-field">
                             <label for="urg-service">Service médical requis</label>
+                            {% set pf_srv = (pf.service or request.args.get('service') or '')|lower %}
                             <select id="urg-service" name="urg_service">
                                 {% for srv in all_services %}
-                                <option value="{{ srv }}">{{ srv|capitalize }}</option>
+                                <option value="{{ srv }}" {% if pf_srv == srv|lower %}selected{% endif %}>{{ srv|capitalize }}</option>
                                 {% endfor %}
                             </select>
                         </div>
                         <div class="m7-urg-field">
                             <label for="urg-urgency">Degré d'urgence</label>
+                            {% set pf_urg = (pf.urgency|default(10))|int %}
                             <select id="urg-urgency" name="urg_urgency">
-                                <option value="10" selected>10 — Détresse vitale</option>
-                                <option value="9">9 — Urgence absolue</option>
-                                <option value="8">8 — Critique</option>
-                                <option value="5">5 — Urgente</option>
+                                <option value="10" {% if pf_urg >= 10 %}selected{% endif %}>10 — Détresse vitale</option>
+                                <option value="9" {% if pf_urg == 9 %}selected{% endif %}>9 — Urgence absolue</option>
+                                <option value="8" {% if pf_urg == 8 %}selected{% endif %}>8 — Critique</option>
+                                <option value="5" {% if pf_urg <= 7 %}selected{% endif %}>5 — Urgente</option>
                             </select>
                         </div>
                     </div>
 
                     <div class="m7-urg-row2">
-                        <div class="m7-urg-field">
-                            <label for="urg-gender">Sexe</label>
-                            <select id="urg-gender" name="urg_gender">
-                                <option value="F">Femme (F)</option>
-                                <option value="M">Homme (M)</option>
-                                <option value="mixte">Indifférent</option>
-                            </select>
-                        </div>
                         <div class="m7-urg-field">
                             <label for="urg-isolation">Besoin d'isolement</label>
                             <select id="urg-isolation" name="urg_isolation">
-                                <option value="false">Non</option>
-                                <option value="true">Oui (Chambre isolée)</option>
+                                <option value="false" {% if not pf.isolation_required %}selected{% endif %}>Non</option>
+                                <option value="true" {% if pf.isolation_required %}selected{% endif %}>Oui (Chambre isolée)</option>
+                            </select>
+                        </div>
+                        <div class="m7-urg-field">
+                            <label for="urg-care">Niveau de soins</label>
+                            {% set pf_care = (pf.care_level|default(2))|int %}
+                            <select id="urg-care" name="urg_care_level">
+                                <option value="1" {% if pf_care <= 1 %}selected{% endif %}>1 — Standard</option>
+                                <option value="2" {% if pf_care == 2 %}selected{% endif %}>2 — Surveillance</option>
+                                <option value="3" {% if pf_care >= 3 %}selected{% endif %}>3 — Soins intensifs</option>
                             </select>
                         </div>
                     </div>
 
                     <div class="m7-urg-row2">
                         <div class="m7-urg-field">
-                            <label for="urg-care">Niveau de soins</label>
-                            <select id="urg-care" name="urg_care_level">
-                                <option value="1">1 — Standard</option>
-                                <option value="2" selected>2 — Surveillance</option>
-                                <option value="3">3 — Soins intensifs</option>
-                            </select>
+                            <label for="urg-entry-date">Date d'entrée (affectation)</label>
+                            <input id="urg-entry-date" name="urg_entry_date" type="date" value="{{ pf.admission_date_iso or today_iso }}" required>
                         </div>
                         <div class="m7-urg-field">
-                            <label for="urg-stay">Durée estimée (jours)</label>
-                            <input id="urg-stay" name="urg_stay" type="number" min="1" max="30" value="2">
+                            <label for="urg-stay">Durée estimée (jours — optionnel)</label>
+                            <input id="urg-stay" name="urg_stay" type="number" min="1" max="365" value="{{ pf.stay_duration if pf.stay_duration else '' }}" placeholder="Optionnel (ex : 3)">
                         </div>
                     </div>
 
                     <div class="m7-urg-field">
                         <label for="urg-eq">Équipements médicaux requis</label>
-                        <input id="urg-eq" name="urg_equipment" value="monitor" placeholder="monitor,respirator,oxygen">
+                        <input id="urg-eq" name="urg_equipment" value="{{ pf.required_equipment|join(',') if pf.required_equipment else '' }}" placeholder="Ex : monitor, oxygen">
                         <div class="m7-chip-bar">
                             <button type="button" class="m7-chip-toggle" data-urg-eq="monitor">+ Moniteur</button>
                             <button type="button" class="m7-chip-toggle" data-urg-eq="respirator">+ Respirateur</button>
@@ -350,72 +402,81 @@
                         </div>
                     </div>
 
-                    <div class="m7-urg-field">
-                        <label for="urg-pref-bed">Choix du lit (Automatique Gurobi ou sélection directe)</label>
-                        <select id="urg-pref-bed" name="urg_preferred_bed">
-                            <option value="">Automatique — Meilleur lit Gurobi</option>
-                            {% for b in saved_hospital.lits %}
-                                {% if b.available and not b.occupied %}
-                                <option value="{{ b.id }}" {% if request.args.get('lit') == b.id %}selected{% endif %}>
-                                    Lit {{ b.id }} — {{ b.service|capitalize }} · Ch. {{ b.room_id }}
-                                </option>
-                                {% endif %}
-                            {% endfor %}
-                        </select>
-                    </div>
+                    <input type="hidden" id="urg-pref-bed" name="urg_preferred_bed" value="{{ request.args.get('lit', '') }}">
+                    <input type="hidden" id="urg-action" name="urg_action" value="assign">
 
-                    <label class="m7-checkbox-row" style="margin-top:.65rem;">
-                        <input type="checkbox" name="urg_save_state" value="true" checked>
-                        <span>Enregistrer ce patient dans le lit sur le plan de l'hôpital (Page 1)</span>
-                    </label>
-
-                    <button type="submit" class="m7-btn m7-btn-urgent" style="width:100%; justify-content:center; margin-top:.9rem; padding:.75rem;">
-                        <i class="fa-solid fa-bolt" aria-hidden="true"></i> Affecter ce patient en urgence maintenant
+                    <button type="button" id="urg-search-beds-btn" class="m7-btn m7-btn-urgent" style="width:100%; justify-content:center; margin-top:.95rem; padding:.75rem;">
+                        <i class="fa-solid fa-magnifying-glass" aria-hidden="true"></i> Chercher un lit
                     </button>
                 </form>
             </div>
 
-            <!-- APERÇU EN DIRECT DES LITS COMPATIBLES DISPONIBLES DANS L'HÔPITAL -->
-            <div style="display:flex; flex-direction:column; gap:1rem;">
-                <div class="m7-panel" style="margin-bottom:0;">
-                    <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:0.5rem;">
-                        <div>
-                            <h2>Lits disponibles en temps réel pour cette urgence</h2>
-                            <p id="urg-compat-headline">Filtrage automatique selon le service, le niveau de soins, l'isolement et les équipements demandés.</p>
-                        </div>
-                        <a href="{{ url_for('m7.page_hopital_plan_m7') }}" class="m7-btn m7-btn-outline" style="font-size:0.8rem;"><i class="fa-solid fa-hospital" aria-hidden="true"></i> Voir sur le plan complet</a>
-                    </div>
-                    <div id="urg-compat-cards" class="m7-compat-preview-grid"></div>
+            <!-- HISTORIQUE DES DERNIÈRES URGENCES AFFECTÉES (EN BAS) -->
+            <div class="m7-panel" style="margin-bottom:0;">
+                <h2>Dernières urgences affectées</h2>
+                {% if saved_hospital.historique_urgences %}
+                <div class="m7-table-wrap">
+                    <table class="m7-table">
+                        <thead>
+                            <tr><th>Nom & Prénom</th><th>Âge / Sexe</th><th>Service</th><th>Lit & Chambre</th><th>Date d'entrée</th><th>Durée / Sortie estimée</th></tr>
+                        </thead>
+                        <tbody>
+                            {% for h in saved_hospital.historique_urgences %}
+                            <tr>
+                                <td><strong>{{ h.nom }}</strong> <span style="color:#64748b; font-size:0.78rem;">({{ h.patient_id }})</span></td>
+                                <td>{% if h.age is not none and h.age != '' %}{{ h.age }} ans{% else %}—{% endif %} · {{ h.sexe_label or (h.sexe if h.sexe else '—') }}</td>
+                                <td>{{ h.service|capitalize }}</td>
+                                <td><strong>{{ h.lit_id }}</strong> · Ch. {{ h.chambre }}</td>
+                                <td>{{ h.date_entree or h.horodatage }}</td>
+                                <td>
+                                    {% if h.duree_jours %}
+                                        {{ h.duree_jours }} j · Sortie : <strong>{{ h.date_sortie_estimee }}</strong>
+                                    {% else %}
+                                        <span style="color:#64748b;">Non précisée</span>
+                                    {% endif %}
+                                </td>
+                            </tr>
+                            {% endfor %}
+                        </tbody>
+                    </table>
                 </div>
-
-                <div class="m7-panel" style="margin-bottom:0;">
-                    <h2>Dernières urgences affectées</h2>
-                    {% if saved_hospital.historique_urgences %}
-                    <div class="m7-table-wrap">
-                        <table class="m7-table">
-                            <thead>
-                                <tr><th>Horodatage</th><th>Patient</th><th>Service</th><th>Urgence</th><th>Lit attribué</th><th>Chambre / Bloc</th></tr>
-                            </thead>
-                            <tbody>
-                                {% for h in saved_hospital.historique_urgences %}
-                                <tr>
-                                    <td>{{ h.horodatage }}</td>
-                                    <td><strong>{{ h.nom }}</strong> ({{ h.patient_id }})</td>
-                                    <td>{{ h.service|capitalize }}</td>
-                                    <td>Priorité {{ h.urgence }}/10</td>
-                                    <td><strong>{{ h.lit_id }}</strong></td>
-                                    <td>Ch. {{ h.chambre }} · {{ h.bloc }}</td>
-                                </tr>
-                                {% endfor %}
-                            </tbody>
-                        </table>
-                    </div>
-                    {% else %}
-                    <p>Aucune urgence enregistrée récemment.</p>
-                    {% endif %}
-                </div>
+                {% else %}
+                <p>Aucune urgence enregistrée récemment.</p>
+                {% endif %}
             </div>
         </div>
+
+        <!-- MODALE DES LITS RECOMMANDÉS / COMPATIBLES ET DISPONIBLES -->
+        <dialog class="m7-editor-dialog" id="urg-compat-modal" aria-labelledby="urg-compat-modal-title" style="width:min(860px, calc(100vw - 2rem));">
+            <section class="m7-builder-section">
+                <header class="m7-modal-header" style="justify-content:space-between; flex-wrap:nowrap; align-items:flex-start; gap:0.85rem;">
+                    <div class="m7-modal-title-group" style="flex:1; min-width:0;">
+                        <span class="m7-modal-icon" aria-hidden="true"><i class="fa-solid fa-bed"></i></span>
+                        <div>
+                            <h2 id="urg-compat-modal-title">Lits compatibles et disponibles</h2>
+                            <p id="urg-compat-headline"></p>
+                        </div>
+                    </div>
+                    <button type="button" class="m7-modal-close-btn" id="urg-close-compat-modal" aria-label="Fermer" title="Fermer (Échap)" style="flex-shrink:0;">✕</button>
+                </header>
+
+                <div class="m7-modal-body">
+                    <div id="urg-compat-cards" class="m7-compat-preview-grid" style="margin-top:0;"></div>
+
+                    <div id="urg-decision-actions" style="margin-top:1.25rem; padding-top:1rem; border-top:1px solid #e2e8f0; display:flex; align-items:center; justify-content:space-between; gap:0.75rem; flex-wrap:wrap;" hidden>
+                        <span id="urg-selected-summary" style="font-size:0.85rem; color:#334155; font-weight:600;"></span>
+                        <div style="display:flex; align-items:center; gap:0.55rem; flex-wrap:wrap;">
+                            <button type="button" id="urg-confirm-assign-btn" class="m7-btn m7-btn-urgent" style="padding:.7rem 1.35rem;" hidden>
+                                Affecter le patient
+                            </button>
+                            <button type="button" id="urg-confirm-wait-btn" class="m7-btn m7-btn-outline" style="padding:.7rem 1.35rem; color:#92400e; border-color:#f59e0b; background:#fffbeb;" hidden>
+                                Mettre en attente
+                            </button>
+                        </div>
+                    </div>
+                </div>
+            </section>
+        </dialog>
     </section>
 
     <!-- =================================================================== -->
@@ -758,80 +819,190 @@
         btnUrg?.addEventListener("click", () => setChoice("urgence"));
         btnPlan?.addEventListener("click", () => setChoice("planification"));
 
-        // Live preview of compatible beds from Page 1 hospital for Choice 1 (Emergency)
-        function updateEmergencyCompatiblePreview() {
+        // Interactive 2-step Emergency Allocation:
+        // Step 1: Click "Chercher un lit" -> show compatible & available beds
+        // Step 2: Select a bed and click "Affecter le patient", or if none -> click "Mettre en attente"
+        const emergencyForm = document.getElementById("emergency-form");
+        const searchBedsBtn = document.getElementById("urg-search-beds-btn");
+        const prefBedInput = document.getElementById("urg-pref-bed");
+        const urgActionInput = document.getElementById("urg-action");
+        const compatModal = document.getElementById("urg-compat-modal");
+        const closeCompatModalBtn = document.getElementById("urg-close-compat-modal");
+        const compatContainer = document.getElementById("urg-compat-cards");
+        const compatHeadline = document.getElementById("urg-compat-headline");
+        const decisionActions = document.getElementById("urg-decision-actions");
+        const selectedSummary = document.getElementById("urg-selected-summary");
+        const confirmAssignBtn = document.getElementById("urg-confirm-assign-btn");
+        const confirmWaitBtn = document.getElementById("urg-confirm-wait-btn");
+
+        let lastUrgMatches = [];
+        let hasSearchedUrgBeds = false;
+
+        closeCompatModalBtn?.addEventListener("click", () => compatModal?.close());
+        compatModal?.addEventListener("click", (e) => {
+            if (e.target === compatModal) compatModal.close();
+        });
+
+        function resetEmergencySearchView() {
+            hasSearchedUrgBeds = false;
+            lastUrgMatches = [];
+            if (prefBedInput) prefBedInput.value = "";
+            if (compatModal?.open) compatModal.close();
+            if (compatHeadline) compatHeadline.textContent = "";
+            if (compatContainer) compatContainer.innerHTML = "";
+            if (decisionActions) decisionActions.hidden = true;
+            if (confirmAssignBtn) confirmAssignBtn.hidden = true;
+            if (confirmWaitBtn) confirmWaitBtn.hidden = true;
+            if (selectedSummary) selectedSummary.textContent = "";
+        }
+
+        function renderEmergencySearchResults(openModal = false) {
+            if (!compatContainer) return;
+            if (openModal && compatModal && !compatModal.open) {
+                compatModal.showModal();
+            }
+            const srv = (document.getElementById("urg-service")?.value || "").toLowerCase();
+            const chosenBed = prefBedInput?.value || "";
+
+            if (lastUrgMatches.length > 0) {
+                if (compatHeadline) {
+                    compatHeadline.innerHTML = `<strong style="color:#047857;">${lastUrgMatches.length} lit(s) compatible(s) et disponible(s)</strong> en ${srv}. Sélectionnez un lit ci-dessous puis cliquez sur « Affecter le patient ».`;
+                }
+                compatContainer.innerHTML = lastUrgMatches.map((b, idx) => {
+                    const isSelected = chosenBed === b.id;
+                    const badgeClass = isSelected
+                        ? "is-selected"
+                        : (idx === 0 ? "is-recommended" : "is-available");
+                    const badgeLabel = isSelected
+                        ? "Sélectionné"
+                        : (idx === 0 ? "Recommandé" : "Disponible");
+                    return `
+                        <div class="m7-compat-bed ${isSelected ? 'is-selected' : ''}"
+                             data-pick-urg-bed="${b.id}">
+                            <div style="display:flex; justify-content:space-between; align-items:center; gap:0.4rem; font-weight:750;">
+                                <span>Lit ${b.id}</span>
+                                <span class="m7-bed-badge ${badgeClass}">${badgeLabel}</span>
+                            </div>
+                            <div style="font-size:0.74rem; margin-top:0.3rem; opacity:0.88;">
+                                Ch. ${b.room_id} · Soins niv. ${b.care_level} ${b.isolation ? "· Isolement" : ""} · Coût ${b.assignment_cost}
+                            </div>
+                            <div style="font-size:0.72rem; margin-top:0.15rem; color:${isSelected ? '#047857' : '#64748b'};">
+                                ${b.bloc ? b.bloc + " · " : ""}${(b.equipment && b.equipment.length) ? b.equipment.join(", ") : "Équipement standard"}
+                            </div>
+                        </div>
+                    `;
+                }).join("");
+
+                if (decisionActions) decisionActions.hidden = false;
+                if (confirmWaitBtn) confirmWaitBtn.hidden = true;
+                if (confirmAssignBtn) {
+                    confirmAssignBtn.hidden = false;
+                    confirmAssignBtn.disabled = !chosenBed;
+                }
+                if (selectedSummary) {
+                    selectedSummary.textContent = chosenBed
+                        ? `Lit choisi : ${chosenBed}`
+                        : "Cliquez sur un lit disponible ci-dessus pour le choisir.";
+                }
+            } else {
+                if (compatHeadline) {
+                    compatHeadline.innerHTML = `<strong style="color:#be123c;">Aucun lit compatible et disponible</strong> dans le service « ${srv} » pour ces critères.`;
+                }
+                compatContainer.innerHTML = `
+                    <div style="grid-column:1/-1; padding:1rem; border-radius:10px; background:#fffbeb; border:1px solid #fde68a; color:#92400e; font-size:0.85rem;">
+                        Aucun lit libre ne répond actuellement aux critères demandés (service, niveau de soins, isolement, équipements ou non-mixité de chambre). Vous pouvez placer ce patient en liste d'attente.
+                    </div>
+                `;
+                if (decisionActions) decisionActions.hidden = false;
+                if (confirmAssignBtn) confirmAssignBtn.hidden = true;
+                if (confirmWaitBtn) confirmWaitBtn.hidden = false;
+                if (selectedSummary) {
+                    selectedSummary.textContent = "Aucun lit disponible : enregistrez ce patient en file d'attente.";
+                }
+            }
+        }
+
+        function searchCompatibleUrgencyBeds(preselectBedId = "") {
             const srv = (document.getElementById("urg-service")?.value || "").toLowerCase();
             const care = Number(document.getElementById("urg-care")?.value || 1);
             const iso = document.getElementById("urg-isolation")?.value === "true";
+            const gender = (document.getElementById("urg-gender")?.value || "mixte").toUpperCase();
             const eqReq = (document.getElementById("urg-eq")?.value || "")
                 .split(",").map((s) => s.trim().toLowerCase()).filter(Boolean);
-            const chosenBed = document.getElementById("urg-pref-bed")?.value || "";
 
-            const container = document.getElementById("urg-compat-cards");
-            const headline = document.getElementById("urg-compat-headline");
-            if (!container) return;
-
-            const serviceBeds = (SAVED_HOSPITAL.lits || []).filter(
-                (b) => String(b.service || "").toLowerCase() === srv
-            );
-
+            const allBeds = SAVED_HOSPITAL.lits || [];
             const matches = [];
-            for (const b of serviceBeds) {
-                const free = Boolean(b.available && !b.occupied);
+            for (const b of allBeds) {
+                if (String(b.service || "").toLowerCase() !== srv) continue;
+                if (!b.available || b.occupied) continue;
+                if (Number(b.care_level || 0) < care) continue;
+                if (iso && !b.isolation) continue;
                 const bEq = (b.equipment || []).map((e) => String(e).toLowerCase());
-                const eqOk = eqReq.every((r) => bEq.includes(r));
-                const comp = free && Number(b.care_level || 0) >= care && (!iso || b.isolation) && eqOk;
-                if (comp) matches.push(b);
+                if (!eqReq.every((r) => bEq.includes(r))) continue;
+
+                // Vérifier la compatibilité de chambre (non-mixité et isolement)
+                const roomId = b.room_id || b.id;
+                const occupiedRoomMates = allBeds.filter(
+                    (other) => other.id !== b.id && (other.room_id || other.id) === roomId && other.occupied
+                );
+                if (iso && occupiedRoomMates.length > 0) continue;
+                if (occupiedRoomMates.some((other) => Boolean(other.occupied_isolation))) continue;
+                if ((gender === "F" || gender === "M") && occupiedRoomMates.some(
+                    (other) => other.occupied_gender && other.occupied_gender !== gender
+                )) continue;
+
+                matches.push(b);
             }
             matches.sort((a, b) => Number(a.assignment_cost || 0) - Number(b.assignment_cost || 0));
 
-            if (headline) {
-                headline.innerHTML = matches.length
-                    ? `<strong style="color:#047857;"><i class="fa-solid fa-circle-check" aria-hidden="true"></i> ${matches.length} lit(s) disponible(s) compatible(s)</strong> dans le service « ${srv} ». Cliquez sur une carte pour sélectionner un lit précis.`
-                    : `<strong style="color:#be123c;"><i class="fa-solid fa-triangle-exclamation" aria-hidden="true"></i> Aucun lit libre immédiatement compatible</strong> dans « ${srv} » avec ces exigences.`;
+            hasSearchedUrgBeds = true;
+            lastUrgMatches = matches;
+            if (prefBedInput) {
+                if (preselectBedId && matches.some((m) => m.id === preselectBedId)) {
+                    prefBedInput.value = preselectBedId;
+                } else {
+                    prefBedInput.value = "";
+                }
             }
-
-            container.innerHTML = serviceBeds.map((b) => {
-                const isBest = matches[0] && matches[0].id === b.id;
-                const isMatch = matches.some((m) => m.id === b.id);
-                const isSelected = chosenBed === b.id;
-                let statusText = !b.available
-                    ? '<i class="fa-solid fa-screwdriver-wrench" aria-hidden="true"></i> Maintenance'
-                    : (b.occupied
-                        ? `<i class="fa-solid fa-bed" aria-hidden="true"></i> ${b.occupant_name || "Occupé"}`
-                        : (isMatch
-                            ? '<i class="fa-solid fa-circle-check" aria-hidden="true"></i> Compatible'
-                            : '<i class="fa-solid fa-circle-xmark" aria-hidden="true"></i> Incompatible'));
-                return `
-                    <div class="m7-compat-bed ${isMatch ? 'is-match' : ''} ${(isBest || isSelected) ? 'is-best' : ''}"
-                         data-pick-urg-bed="${isMatch ? b.id : ''}">
-                        <div style="display:flex; justify-content:space-between; font-weight:750;">
-                            <span><i class="fa-solid fa-bed" aria-hidden="true"></i> ${b.id}</span>
-                            <span>${isBest && !chosenBed ? '<i class="fa-solid fa-star" aria-hidden="true"></i> Optimal' : statusText}</span>
-                        </div>
-                        <div style="font-size:0.74rem; margin-top:0.25rem; opacity:0.88;">
-                            Ch. ${b.room_id} · Soins niv. ${b.care_level} ${b.isolation ? "· ISO" : ""} · Coût ${b.assignment_cost}
-                        </div>
-                        <div style="font-size:0.72rem; margin-top:0.15rem; color:#475569;">
-                            ${(b.equipment && b.equipment.length) ? b.equipment.join(", ") : "Standard"}
-                        </div>
-                    </div>
-                `;
-            }).join("") || `<p>Aucun lit configuré pour ce service sur la Page 1.</p>`;
+            renderEmergencySearchResults(true);
         }
 
-        ["urg-service", "urg-care", "urg-isolation", "urg-eq", "urg-pref-bed"].forEach((id) => {
-            document.getElementById(id)?.addEventListener("input", updateEmergencyCompatiblePreview);
-            document.getElementById(id)?.addEventListener("change", updateEmergencyCompatiblePreview);
+        searchBedsBtn?.addEventListener("click", () => {
+            if (emergencyForm && !emergencyForm.reportValidity()) return;
+            searchCompatibleUrgencyBeds();
         });
+
+        confirmAssignBtn?.addEventListener("click", () => {
+            if (!prefBedInput?.value) return;
+            if (emergencyForm && !emergencyForm.reportValidity()) return;
+            if (urgActionInput) urgActionInput.value = "assign";
+            emergencyForm?.submit();
+        });
+
+        confirmWaitBtn?.addEventListener("click", () => {
+            if (emergencyForm && !emergencyForm.reportValidity()) return;
+            if (prefBedInput) prefBedInput.value = "";
+            if (urgActionInput) urgActionInput.value = "wait";
+            emergencyForm?.submit();
+        });
+
+        ["urg-service", "urg-gender", "urg-care", "urg-isolation", "urg-eq"].forEach((id) => {
+            document.getElementById(id)?.addEventListener("input", () => {
+                if (hasSearchedUrgBeds) resetEmergencySearchView();
+            });
+            document.getElementById(id)?.addEventListener("change", () => {
+                if (hasSearchedUrgBeds) resetEmergencySearchView();
+            });
+        });
+
         document.addEventListener("click", (e) => {
             const pick = e.target.closest("[data-pick-urg-bed]");
             if (pick && pick.dataset.pickUrgBed) {
-                const sel = document.getElementById("urg-pref-bed");
-                if (sel) sel.value = pick.dataset.pickUrgBed;
-                updateEmergencyCompatiblePreview();
+                if (prefBedInput) prefBedInput.value = pick.dataset.pickUrgBed;
+                renderEmergencySearchResults();
             }
         });
+
         document.querySelectorAll("[data-urg-eq]").forEach((btn) => {
             btn.addEventListener("click", () => {
                 const eq = btn.dataset.urgEq;
@@ -841,10 +1012,15 @@
                 const i = list.indexOf(eq);
                 if (i === -1) list.push(eq); else list.splice(i, 1);
                 inp.value = list.join(",");
-                updateEmergencyCompatiblePreview();
+                if (hasSearchedUrgBeds) resetEmergencySearchView();
             });
         });
-        updateEmergencyCompatiblePreview();
+
+        if (prefBedInput?.value) {
+            searchCompatibleUrgencyBeds(prefBedInput.value);
+        } else {
+            resetEmergencySearchView();
+        }
 
         // Tabs for Choice 2 (1. Saisie manuelle | 2. Import CSV / JSON)
         const tabs = [...document.querySelectorAll('[role="tab"]')];
