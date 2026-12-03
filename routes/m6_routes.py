@@ -26,7 +26,7 @@ else:
 bp = Blueprint("m6", __name__, url_prefix="/m6")
 LIBELLES_SERVICES = {"matin": "Matin", "soir": "Soir", "nuit": "Nuit"}
 JOURS = ("Lundi", "Mardi", "Mercredi", "Jeudi", "Vendredi", "Samedi", "Dimanche")
-PERSONNEL_CSV = Path(__file__).resolve().parents[1] / "data" / "personnel.csv"
+PERSONNEL_CSV = Path(__file__).resolve().parents[1] / "data" / "personnel_m6.csv"
 COLONNES_PERSONNEL = ("id", "nom", "prenom", "contrat", "max_jours_semaine", "max_heures_semaine")
 EXCHANGE_STORE = PERSONNEL_CSV.with_name("m6_exchange_store.json")
 
@@ -51,7 +51,7 @@ def _libelliser_ids(message, personnel):
 def _charger_personnel():
     """Lit le registre commun sans créer d'enregistrements fictifs."""
     if not PERSONNEL_CSV.exists():
-        raise FileNotFoundError("Le fichier data/personnel.csv est absent.")
+        raise FileNotFoundError("Le fichier data/personnel_m6.csv est absent.")
     with PERSONNEL_CSV.open(encoding="utf-8-sig", newline="") as fichier:
         sample = fichier.read(4096)
         fichier.seek(0)
@@ -685,7 +685,7 @@ def page_m6():
             registre_message = "Le registre ne contient encore aucun infirmier. Ajoutez un enregistrement avec le bouton de cette étape."
     except FileNotFoundError:
         registre = []
-        registre_message = "data/personnel.csv est absent. Vous pouvez créer le registre en ajoutant votre premier infirmier ici."
+        registre_message = "data/personnel_m6.csv est absent. Vous pouvez créer le registre en ajoutant votre premier infirmier ici."
     except (OSError, UnicodeError, csv.Error, ValueError) as exc:
         registre = []
         registre_message = f"Le registre du personnel n’a pas pu être lu : {exc}"

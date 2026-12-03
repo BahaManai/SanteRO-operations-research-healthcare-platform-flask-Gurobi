@@ -172,7 +172,7 @@ def test_registre_absent_est_explique_sans_personnel_fictif(monkeypatch, tmp_pat
     from routes import m6_routes
 
     def registre_absent():
-        raise FileNotFoundError("Le fichier data/personnel.csv est absent.")
+        raise FileNotFoundError("Le fichier data/personnel_m6.csv est absent.")
 
     monkeypatch.setattr(m6_routes, "_charger_personnel", registre_absent)
     monkeypatch.setattr(m6_routes, "EXCHANGE_STORE", tmp_path / "m6_exchange_store.json")
@@ -180,8 +180,8 @@ def test_registre_absent_est_explique_sans_personnel_fictif(monkeypatch, tmp_pat
 
     assert page.status_code == 200
     contenu = page.get_data(as_text=True)
-    assert "data/personnel.csv est absent" in contenu
-    assert "data/personnel.csv" in contenu
+    assert "data/personnel_m6.csv est absent" in contenu
+    assert "data/personnel_m6.csv" in contenu
     assert "I1" not in contenu
 
 
