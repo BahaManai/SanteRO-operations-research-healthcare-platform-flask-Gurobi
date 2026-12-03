@@ -207,7 +207,7 @@ def test_m7_page_accepts_simple_form():
     assert response.status_code == 200
     assert "P1".encode() in response.data
     assert "L1".encode() in response.data
-    assert b"R\xc3\xa9sultats de l'affectation dynamique" in response.data
+    assert b"Calendrier de Planification" in response.data
 
 
 def test_m7_input_page_has_two_numbered_tabs():
@@ -221,7 +221,7 @@ def test_m7_input_page_has_two_numbered_tabs():
     response = client.get("/m7/affectation")
     assert response.status_code == 200
     assert b"Affectation Urgente" in response.data
-    assert b"Planification Multi-Jours" in response.data
+    assert b"Planification G\xc3\xa9n\xc3\xa9rale" in response.data
     assert b"1. Saisie manuelle" in response.data
     assert b"2. Import CSV / JSON" in response.data
     assert b"role=\"tablist\"" in response.data
@@ -1023,6 +1023,224 @@ def test_m7_patients_page_identity_filters_discharge_and_prefill(tmp_path, monke
     assert len(state_after["patients_sortis"]) == 1
     assert state_after["patients_sortis"][0]["nom_complet"] == "Karim Benali"
     assert state_after["patients_sortis"][0]["age"] == 47
+
+
+def test_m7_general_planning_calendar_exports_and_landscape_print():
+    client = create_app().test_client()
+
+    # 1. Vérifier le modèle JSON téléchargeable pour la planification générale
+    sample_resp = client.get("/m7/exemple.json")
+    assert sample_resp.status_code == 200
+    sample_data = sample_resp.get_json()
+    assert len(sample_data["lits"]) >= 1
+    assert len(sample_data["patients"]) >= 1
+
+    # 2. Soumettre une planification générale personnalisée (lits + patients + horizon + date début)
+    resp = client.post(
+        "/m7/resultats",
+        data={
+            "mode": "manual",
+            "horizon_jours": "5",
+            "date_debut_planification": "2026-12-10",
+            "bed_id": ["L-GEN-1", "L-GEN-2"],
+            "bed_hospital_id": ["H001", "H001"],
+            "bed_service": ["cardiologie", "cardiologie"],
+            "bed_room_id": ["CH-101", "CH-102"],
+            "bed_isolation": ["false", "true"],
+            "bed_equipment": ["monitor", "monitor,oxygen"],
+            "bed_care_level": ["2", "3"],
+            "bed_available": ["true", "true"],
+            "bed_occupied": ["false", "false"],
+            "bed_unavailable_days": ["", ""],
+            "bed_cost": ["10", "12"],
+            "patient_id": ["PAT-10", "PAT-11"],
+            "patient_nom": ["Alami", "Tazi"],
+            "patient_prenom": ["Youssef", "Hajar"],
+            "patient_age": ["52", "38"],
+            "patient_service": ["cardiologie", "cardiologie"],
+            "patient_urgency": ["7", "5"],
+            "patient_gender": ["M", "F"],
+            "patient_isolation": ["false", "true"],
+            "patient_stay": ["3", "2"],
+            "patient_arrival": ["1", "2"],
+            "patient_wait": ["1", "1"],
+            "patient_care_level": ["2", "3"],
+            "patient_care_hours": ["0", "0"],
+            "patient_equipment": ["monitor", "oxygen"],
+        },
+    )
+    assert resp.status_code == 200
+    html = resp.data.decode("utf-8")
+    assert "Calendrier de Planification" in html
+    assert "10/12" in html
+    assert "14/12" in html
+    assert "L-GEN-1" in html
+    assert "L-GEN-2" in html
+    assert "PAT-10" in html
+    assert "PAT-11" in html
+    assert 'id="export-excel-btn"' in html
+    assert 'id="export-json-btn"' in html
+    assert 'id="print-landscape-btn"' in html
+    assert "size: landscape;" in html
+
+
+def test_m7_hospital_annual_calendar_and_scheduled_allocation_with_cleaning(tmp_path, monkeypatch):
+    import routes.m7_routes as m7_routes
+
+    temp_saved = tmp_path / "m7_hopital_saved.json"
+    monkeypatch.setattr(m7_routes, "SAVED_HOSPITAL_PATH", temp_saved)
+    m7_routes.save_hospital_state(
+        {
+            "nom_etablissement": "CHU Calendrier Test",
+            "blocs": [
+                {
+                    "id": "BLOC-A",
+                    "nom": "Bloc A",
+                    "couleur": "#0284c7",
+                    "services": ["pneumologie"],
+                    "description": "",
+                }
+            ],
+            "lits": [
+                {
+                    "id": "L-ISO-01",
+                    "hospital_id": "CHU-1",
+                    "bloc": "Bloc A",
+                    "service": "pneumologie",
+                    "room_id": "CH-ISO-1",
+                    "isolation": True,
+                    "equipment": ["monitor", "oxygen"],
+                    "care_level": 3,
+                    "available": True,
+                    "occupied": True,
+                    "occupant_id": "ACT-01",
+                    "occupant_nom": "Actif",
+                    "occupant_prenom": "Ali",
+                    "occupant_age": 60,
+                    "occupant_name": "Ali Actif (ACT-01)",
+                    "occupied_gender": "M",
+                    "occupied_isolation": True,
+                    "admission_date": "01/12/2026",
+                    "admission_date_iso": "2026-12-01",
+                    "stay_duration": 4,
+                    "expected_discharge_date": "05/12/2026",
+                    "expected_discharge_iso": "2026-12-05",
+                    "cleaning_days": 1,
+                    "assignment_cost": 12,
+                },
+                {
+                    "id": "L-STD-02",
+                    "hospital_id": "CHU-1",
+                    "bloc": "Bloc A",
+                    "service": "pneumologie",
+                    "room_id": "CH-STD-2",
+                    "isolation": False,
+                    "equipment": ["monitor"],
+                    "care_level": 2,
+                    "available": True,
+                    "occupied": False,
+                    "cleaning_days": 0,
+                    "assignment_cost": 8,
+                },
+            ],
+            "patients_attente_urgences": [],
+            "historique_urgences": [],
+            "patients_sortis": [],
+            "reservations_lits": [],
+        }
+    )
+
+    client = create_app().test_client()
+
+    # 1. Calendrier annuel (12 mois) : Décembre 2026 affiche le séjour actif + le jour de nettoyage (05/12)
+    cal_resp = client.get("/m7/calendrier?annee=2026&mois=12")
+    assert cal_resp.status_code == 200
+    cal_html = cal_resp.data.decode("utf-8")
+    assert "Janvier" in cal_html and "Décembre" in cal_html
+    assert "L-ISO-01" in cal_html
+    assert "Nettoyage" in cal_html
+
+    # 2. API disponibilité sur période : le 05/12/2026 est bloqué par le jour de nettoyage isolement de L-ISO-01
+    api_conflict = client.post(
+        "/m7/api/lits-disponibles-periode",
+        json={
+            "service": "pneumologie",
+            "care_level": 3,
+            "isolation_required": True,
+            "required_equipment": "monitor,oxygen",
+            "gender": "F",
+            "date_debut": "2026-12-05",
+            "duree_jours": 3,
+        },
+    )
+    assert api_conflict.status_code == 200
+    d_conf = api_conflict.get_json()
+    assert len(d_conf["available"]) == 0
+    assert any("nettoyage" in u["reason"].lower() for u in d_conf["unavailable"])
+
+    # 3. À partir du 06/12/2026 (après le jour de nettoyage), L-ISO-01 est disponible !
+    api_ok = client.post(
+        "/m7/api/lits-disponibles-periode",
+        json={
+            "service": "pneumologie",
+            "care_level": 3,
+            "isolation_required": True,
+            "required_equipment": "monitor,oxygen",
+            "gender": "F",
+            "date_debut": "2026-12-06",
+            "duree_jours": 3,
+        },
+    )
+    assert api_ok.status_code == 200
+    d_ok = api_ok.get_json()
+    assert [b["id"] for b in d_ok["available"]] == ["L-ISO-01"]
+    assert d_ok["available"][0]["cleaning_days"] == 1
+
+    # 4. Créer l'affectation programmée (06/12 -> 09/12 + 1j nettoyage = 10/12)
+    prg_post = client.post(
+        "/m7/affectation-programmee",
+        data={
+            "prg_id": "PRG-01",
+            "prg_nom": "Idrissi",
+            "prg_prenom": "Nadia",
+            "prg_age": "44",
+            "prg_gender": "F",
+            "prg_service": "pneumologie",
+            "prg_care_level": "3",
+            "prg_isolation": "true",
+            "prg_equipment": "monitor,oxygen",
+            "prg_start_date": "2026-12-06",
+            "prg_duration": "3",
+            "prg_bed_id": "L-ISO-01",
+        },
+        follow_redirects=True,
+    )
+    assert prg_post.status_code == 200
+    state_after = m7_routes.load_saved_hospital()
+    assert len(state_after["reservations_lits"]) == 1
+    res = state_after["reservations_lits"][0]
+    assert res["lit_id"] == "L-ISO-01"
+    assert res["jours_nettoyage"] == 1
+    assert res["date_fin_nettoyage_iso"] == "2026-12-10"
+
+    # 4b. Vérifier que le patient planifié apparaît dans la Liste des Patients (/m7/patients) avec l'état "Planifié"
+    pat_resp = client.get("/m7/patients")
+    assert pat_resp.status_code == 200
+    pat_html = pat_resp.data.decode("utf-8")
+    assert "Idrissi" in pat_html
+    assert "Nadia" in pat_html
+    assert "Planifié" in pat_html
+
+    # 5. Annuler la réservation
+    cancel_resp = client.post(
+        "/m7/affectation-programmee/annuler",
+        data={"res_id": res["id"], "next": "programmee"},
+        follow_redirects=True,
+    )
+    assert cancel_resp.status_code == 200
+    assert len(m7_routes.load_saved_hospital()["reservations_lits"]) == 0
+
+
 
 
 

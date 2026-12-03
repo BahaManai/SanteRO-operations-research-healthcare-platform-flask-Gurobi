@@ -422,6 +422,7 @@ EMPTY_HOSPITAL_STATE = {
     "patients_attente_urgences": [],
     "historique_urgences": [],
     "patients_sortis": [],
+    "reservations_lits": [],
 }
 
 
@@ -436,6 +437,7 @@ def load_saved_hospital() -> dict:
                 content.setdefault("patients_attente_urgences", [])
                 content.setdefault("historique_urgences", [])
                 content.setdefault("patients_sortis", [])
+                content.setdefault("reservations_lits", [])
                 return content
         except (JSONDecodeError, OSError):
             pass
@@ -1105,10 +1107,11 @@ def _read_simple_rows(prefix: str, columns: tuple) -> list[dict]:
 
 
 def _simple_form_data() -> tuple[dict, dict, list, list]:
-    """Construit les données depuis les tableaux Patients et Lits."""
+    """Construit les données depuis le tableau Patients et les lits (de l'hôpital ou du formulaire)."""
     raw_patients = _read_simple_rows("patient", PATIENT_COLUMNS)
-    raw_beds = _read_simple_rows("bed", BED_COLUMNS)
-    cleaning_list = request.form.getlist("bed_cleaning_days")
+    patient_noms = request.form.getlist("patient_nom")
+    patient_prenoms = request.form.getlist("patient_prenom")
+    patient_ages = request.form.getlist("patient_age")
     preferred_beds = request.form.getlist("patient_preferred_bed")
     horizon = int(request.form.get("horizon_jours", "7"))
 
@@ -1121,9 +1124,17 @@ def _simple_form_data() -> tuple[dict, dict, list, list]:
             if idx < len(preferred_beds) and preferred_beds[idx].strip()
             else ""
         )
+        p_nom_fam = patient_noms[idx].strip() if idx < len(patient_noms) else ""
+        p_prenom = patient_prenoms[idx].strip() if idx < len(patient_prenoms) else ""
+        p_full_name = f"{p_prenom} {p_nom_fam}".strip() if (p_nom_fam or p_prenom) else row["id"]
+        p_age = _parse_patient_age(patient_ages[idx] if idx < len(patient_ages) else None)
         patients.append(
             {
                 **row,
+                "nom": p_full_name,
+                "nom_famille": p_nom_fam or p_full_name,
+                "prenom": p_prenom,
+                "age": p_age,
                 "urgency": float(row["urgency"] or 1),
                 "gender": row["gender"] or "mixte",
                 "isolation_required": _parse_bool(row["isolation"], "isolement patient"),
@@ -1138,28 +1149,69 @@ def _simple_form_data() -> tuple[dict, dict, list, list]:
                 "preferred_bed": pref_bed,
             }
         )
+
+    use_saved_beds = _parse_bool(request.form.get("use_saved_hospital_beds", "false"), "lits hôpital")
+    raw_beds = [] if use_saved_beds else _read_simple_rows("bed", BED_COLUMNS)
     beds = []
-    for idx, row in enumerate(raw_beds):
-        if not row["id"] or not row["service"]:
-            raise ValueError("Chaque lit doit avoir un identifiant et un service.")
-        clean_val = (
-            int(cleaning_list[idx].strip() or 0)
-            if idx < len(cleaning_list) and cleaning_list[idx].strip()
-            else 0
-        )
-        beds.append(
-            {
-                **row,
-                "isolation": _parse_bool(row["isolation"], "isolement lit"),
-                "equipment": _parse_list(row["equipment"], "équipements du lit"),
-                "care_level": float(row["care_level"] or 0),
-                "available": _parse_bool(row["available"], "disponibilité du lit"),
-                "occupied": _parse_bool(row["occupied"], "occupation du lit"),
-                "occupied_days": [],
-                "assignment_cost": float(row["cost"] or 0),
-                "cleaning_days": clean_val,
-            }
-        )
+    closures = _parse_closures(request.form.get("fermetures_lits", ""))
+    auto_room_caps: dict[str, int] = {}
+
+    if use_saved_beds:
+        saved_h = load_saved_hospital()
+        saved_lits = copy.deepcopy(saved_h.get("lits", []))
+        if not saved_lits:
+            raise ValueError(
+                "Aucun lit n'est configuré dans l'hôpital. Veuillez d'abord configurer votre hôpital sur la page « Visualiser l'Hôpital »."
+            )
+        for b in saved_lits:
+            r_id = b.get("room_id", b["id"])
+            auto_room_caps[r_id] = auto_room_caps.get(r_id, 0) + 1
+            if b.get("occupied") and b.get("occupied_gender") in ("F", "M"):
+                for mate in saved_lits:
+                    if mate.get("room_id") == r_id and not mate.get("occupied"):
+                        mate["allowed_gender"] = b["occupied_gender"]
+            beds.append(
+                {
+                    **b,
+                    "occupied_days": [],
+                    "cleaning_days": int(b.get("cleaning_days") or 0),
+                    "assignment_cost": float(b.get("assignment_cost") or 0),
+                }
+            )
+    else:
+        cleaning_list = request.form.getlist("bed_cleaning_days")
+        for idx, row in enumerate(raw_beds):
+            if not row["id"] or not row["service"]:
+                raise ValueError("Chaque lit doit avoir un identifiant et un service.")
+            clean_val = (
+                int(cleaning_list[idx].strip() or 0)
+                if idx < len(cleaning_list) and cleaning_list[idx].strip()
+                else 0
+            )
+            beds.append(
+                {
+                    **row,
+                    "isolation": _parse_bool(row["isolation"], "isolement lit"),
+                    "equipment": _parse_list(row["equipment"], "équipements du lit"),
+                    "care_level": float(row["care_level"] or 0),
+                    "available": _parse_bool(row["available"], "disponibilité du lit"),
+                    "occupied": _parse_bool(row["occupied"], "occupation du lit"),
+                    "occupied_days": [],
+                    "assignment_cost": float(row["cost"] or 0),
+                    "cleaning_days": clean_val,
+                }
+            )
+        for raw_bed in raw_beds:
+            bed_id = raw_bed["id"]
+            days = [
+                int(day)
+                for day in _parse_list(
+                    raw_bed["unavailable_days"], "jours indisponibles"
+                )
+            ]
+            if days:
+                closures.setdefault(bed_id, [])
+                closures[bed_id] = sorted(set(closures[bed_id] + days))
 
     data = {"patients": patients, "lits": beds}
     room_capacity_text = request.form.get("capacite_chambres", "").strip()
@@ -1169,6 +1221,8 @@ def _simple_form_data() -> tuple[dict, dict, list, list]:
     ).strip()
     if room_capacity_text:
         data["capacite_chambres"] = json.loads(room_capacity_text)
+    elif auto_room_caps:
+        data["capacite_chambres"] = auto_room_caps
     if care_capacity_text:
         data["capacite_soins"] = _extend_daily_quotas_to_horizon(
             json.loads(care_capacity_text), horizon
@@ -1177,22 +1231,8 @@ def _simple_form_data() -> tuple[dict, dict, list, list]:
         data["capacite_equipements"] = _extend_daily_quotas_to_horizon(
             json.loads(equipment_capacity_text), horizon
         )
-    closures = _parse_closures(
-        request.form.get("fermetures_lits", "")
-    )
-    for raw_bed in raw_beds:
-        bed_id = raw_bed["id"]
-        days = [
-            int(day)
-            for day in _parse_list(
-                raw_bed["unavailable_days"], "jours indisponibles"
-            )
-        ]
-        if days:
-            closures.setdefault(bed_id, [])
-            closures[bed_id] = sorted(set(closures[bed_id] + days))
     non_mixite = _parse_bool(
-        request.form.get("non_mixite_chambres", "false"),
+        request.form.get("non_mixite_chambres", "true"),
         "non-mixité des chambres",
     )
     params = {
@@ -1568,49 +1608,45 @@ def page_affectation_m7():
             except (JSONDecodeError, TypeError):
                 pass
 
-    preset_key = request.args.get("scenario", "normal")
-    if preset_key not in SCENARIO_PRESETS:
-        preset_key = "normal"
-    preset = SCENARIO_PRESETS[preset_key]
-    data = preset["data"]
-    fermetures_str = (
-        json.dumps(preset["fermetures_lits"], ensure_ascii=False)
-        if preset.get("fermetures_lits")
-        else ""
-    )
     choix = request.args.get("choix", "urgence")
     if choix not in ("urgence", "planification"):
         choix = "urgence"
 
-    # Si l'utilisateur demande d'utiliser directement les lits de l'hôpital sauvegardé pour la planification
-    use_hospital_beds = request.args.get("source") == "hopital"
-    beds_for_planner = data["lits"]
-    cap_chambres = data.get("capacite_chambres", {})
-    if use_hospital_beds:
-        saved_h = load_saved_hospital()
-        beds_for_planner = [
-            {**b, "unavailable_days": "" if b.get("occupied") else b.get("unavailable_days", "")}
-            for b in saved_h.get("lits", [])
-        ]
-        cap_chambres = {}
-        for b in beds_for_planner:
-            r_id = b.get("room_id", b["id"])
-            cap_chambres[r_id] = cap_chambres.get(r_id, 0) + 1
-        choix = "planification"
+    # Par défaut, aucun lit pré-chargé : l'utilisateur ajoute ses lits ou charge ceux de son hôpital
+    beds_for_planner: list[dict] = []
+    cap_chambres: dict[str, int] = {}
+
+    # Démarrer avec 1 ligne patient vierge (pas de données pré-remplies)
+    initial_patients = [
+        {
+            "id": "PAT-01",
+            "nom_famille": "",
+            "prenom": "",
+            "age": "",
+            "service": "",
+            "urgency": 5,
+            "gender": "F",
+            "isolation_required": False,
+            "stay_duration": 2,
+            "arrival_day": 1,
+            "max_wait": 1,
+            "care_level": 2,
+            "daily_care_hours": 0,
+            "required_equipment": [],
+        }
+    ]
 
     return _render_m7_affectation_page(
-        patients=data["patients"],
+        patients=initial_patients,
         beds=beds_for_planner,
-        data_obj=data,
+        data_obj={"patients": initial_patients, "lits": beds_for_planner},
         capacities_text=json.dumps(cap_chambres, ensure_ascii=False),
-        staff_text=json.dumps(data.get("capacite_soins", {}), ensure_ascii=False, indent=2),
-        equipment_text=json.dumps(
-            data.get("capacite_equipements", {}), ensure_ascii=False, indent=2
-        ),
-        horizon=preset["horizon"],
-        fermetures_text=fermetures_str,
-        non_mixite=preset.get("non_mixite_chambres", True),
-        current_preset="hopital" if use_hospital_beds else preset_key,
+        staff_text="{}",
+        equipment_text="{}",
+        horizon=7,
+        fermetures_text="",
+        non_mixite=True,
+        current_preset="hopital",
         active_choice=choix,
     )
 
@@ -1810,8 +1846,37 @@ def _normalize_imported_bed(raw: dict, idx: int, default_hosp: str = "HOP-01") -
     if occ_gender not in ("F", "M"):
         occ_gender = ""
 
+    occ_id = str(raw.get("occupant_id") or "").strip() if occ else ""
+    occ_nom = str(raw.get("occupant_nom") or "").strip() if occ else ""
+    occ_prenom = str(raw.get("occupant_prenom") or "").strip() if occ else ""
+    occ_age = _parse_patient_age(raw.get("occupant_age")) if occ else None
+
+    adm_date_fr = str(raw.get("admission_date") or "").strip() if occ else ""
+    adm_date_iso = str(raw.get("admission_date_iso") or "").strip() if occ else ""
+    exp_out_fr = str(raw.get("expected_discharge_date") or "").strip() if occ else ""
+    exp_out_iso = str(raw.get("expected_discharge_iso") or "").strip() if occ else ""
+    stay_raw = raw.get("stay_duration")
+    stay_dur = None
+    if occ and stay_raw not in (None, ""):
+        try:
+            stay_dur = max(1, int(float(stay_raw)))
+        except (ValueError, TypeError):
+            stay_dur = None
+    if occ and (adm_date_iso or adm_date_fr) and (not adm_date_fr or not adm_date_iso or (stay_dur and not exp_out_fr)):
+        d_fr, d_iso, d_stay, d_out, d_out_iso = _parse_admission_and_discharge_dates(
+            adm_date_iso or None,
+            str(stay_dur) if stay_dur else None,
+        )
+        adm_date_fr = adm_date_fr or d_fr
+        adm_date_iso = adm_date_iso or d_iso
+        if stay_dur:
+            exp_out_fr = exp_out_fr or d_out
+            exp_out_iso = exp_out_iso or d_out_iso
+
     clean_raw = raw.get("cleaning_days", raw.get("nettoyage", 1 if isolation else 0))
-    cleaning_days = max(0, int(float(clean_raw if str(clean_raw).strip() != "" else 0)))
+    cleaning_days = max(0, int(float(clean_raw if str(clean_raw).strip() != "" else (1 if isolation else 0))))
+    if not isolation:
+        cleaning_days = 0
     cost_raw = raw.get("assignment_cost", raw.get("cout", 10))
     assignment_cost = max(0.0, float(cost_raw if str(cost_raw).strip() != "" else 10))
 
@@ -1826,9 +1891,18 @@ def _normalize_imported_bed(raw: dict, idx: int, default_hosp: str = "HOP-01") -
         "care_level": care_level,
         "available": avail,
         "occupied": occ,
+        "occupant_id": occ_id,
+        "occupant_nom": occ_nom,
+        "occupant_prenom": occ_prenom,
+        "occupant_age": occ_age,
         "occupant_name": occupant,
         "occupied_gender": occ_gender,
-        "occupied_isolation": bool(isolation and occ),
+        "occupied_isolation": bool(raw.get("occupied_isolation", isolation and occ)) if occ else False,
+        "admission_date": adm_date_fr,
+        "admission_date_iso": adm_date_iso,
+        "stay_duration": stay_dur,
+        "expected_discharge_date": exp_out_fr,
+        "expected_discharge_iso": exp_out_iso,
         "unavailable_days": str(raw.get("unavailable_days") or ""),
         "cleaning_days": cleaning_days,
         "assignment_cost": assignment_cost,
@@ -1890,11 +1964,19 @@ def _parse_hospital_json_upload(payload, fallback_name: str = "Établissement Ho
         lits.append(norm)
 
     blocs = _ensure_blocks_cover_beds(blocs, lits)
+    extra_waiting = payload.get("patients_attente_urgences", []) if isinstance(payload, dict) else []
+    extra_history = payload.get("historique_urgences", []) if isinstance(payload, dict) else []
+    extra_discharged = payload.get("patients_sortis", []) if isinstance(payload, dict) else []
+    extra_reservations = payload.get("reservations_lits", []) if isinstance(payload, dict) else []
     return {
         "nom_etablissement": hosp_name,
         "is_demo_data": False,
         "blocs": blocs,
         "lits": lits,
+        "patients_attente_urgences": extra_waiting if isinstance(extra_waiting, list) else [],
+        "historique_urgences": extra_history if isinstance(extra_history, list) else [],
+        "patients_sortis": extra_discharged if isinstance(extra_discharged, list) else [],
+        "reservations_lits": extra_reservations if isinstance(extra_reservations, list) else [],
     }
 
 
@@ -1971,6 +2053,9 @@ def _parse_hospital_csv_upload(text: str, fallback_name: str = "Établissement H
         "is_demo_data": False,
         "blocs": blocs,
         "lits": lits,
+        "patients_attente_urgences": [],
+        "historique_urgences": [],
+        "patients_sortis": [],
     }
 
 
@@ -2159,8 +2244,10 @@ def importer_hopital_fichier():
                 "is_demo_data": False,
                 "blocs": _ensure_blocks_cover_beds(merged_blocs, merged_beds),
                 "lits": merged_beds,
-                "patients_attente_urgences": state.get("patients_attente_urgences", []),
-                "historique_urgences": state.get("historique_urgences", []),
+                "patients_attente_urgences": state.get("patients_attente_urgences", []) + parsed.get("patients_attente_urgences", []),
+                "historique_urgences": parsed.get("historique_urgences", []) + state.get("historique_urgences", []),
+                "patients_sortis": parsed.get("patients_sortis", []) + state.get("patients_sortis", []),
+                "reservations_lits": parsed.get("reservations_lits", []) + state.get("reservations_lits", []),
             }
         else:
             final_state = {
@@ -2168,8 +2255,10 @@ def importer_hopital_fichier():
                 "is_demo_data": False,
                 "blocs": parsed["blocs"],
                 "lits": parsed["lits"],
-                "patients_attente_urgences": [],
-                "historique_urgences": [],
+                "patients_attente_urgences": parsed.get("patients_attente_urgences", []),
+                "historique_urgences": parsed.get("historique_urgences", []),
+                "patients_sortis": parsed.get("patients_sortis", []),
+                "reservations_lits": parsed.get("reservations_lits", []),
             }
 
         save_hospital_state(final_state)
@@ -2798,6 +2887,7 @@ def simuler_crise_what_if():
     charts = _build_plotly_charts(res_after, horizon)
     available_services = sorted({b["service"] for b in data_after["lits"]})
     available_bed_ids = [b["id"] for b in data_after["lits"] if b.get("available", True) and not b.get("occupied", False)]
+    date_debut_iso, calendar_days = _build_planning_calendar_days(horizon, state.get("date_debut"))
 
     return render_template(
         "m7_resultats.html",
@@ -2809,6 +2899,9 @@ def simuler_crise_what_if():
         available_services=available_services,
         available_bed_ids=available_bed_ids,
         horizon=horizon,
+        date_debut_iso=date_debut_iso,
+        calendar_days=calendar_days,
+        calendar_days_json=json.dumps(calendar_days, ensure_ascii=False),
         nb_patients=len(data_after["patients"]),
         nb_lits=len(data_after["lits"]),
         scenario_state_json=json.dumps(new_state, ensure_ascii=False),
@@ -2934,7 +3027,38 @@ def _build_hospital_patients_registry(state: dict) -> list[dict]:
             }
         )
 
-    # 3. Patients sortis
+    # 3. Patients planifiés (affectations programmées)
+    for rp in state.get("reservations_lits", []):
+        nom = str(rp.get("nom_famille") or rp.get("nom") or "").strip()
+        prenom = str(rp.get("prenom") or "").strip()
+        full_name = str(rp.get("nom") or f"{prenom} {nom}".strip() or rp.get("patient_id", "")).strip()
+        gender_code = str(rp.get("sexe") or "").strip().upper()
+        records.append(
+            {
+                "id": str(rp.get("patient_id") or rp.get("id") or ""),
+                "res_id": str(rp.get("id") or ""),
+                "nom": nom or full_name,
+                "prenom": prenom,
+                "nom_complet": full_name,
+                "age": rp.get("age"),
+                "sexe": gender_code,
+                "sexe_label": _gender_label(gender_code),
+                "service": rp.get("service", ""),
+                "bloc": rp.get("bloc", ""),
+                "chambre": rp.get("chambre", ""),
+                "lit_id": rp.get("lit_id", ""),
+                "date_entree": rp.get("date_debut") or "",
+                "date_entree_iso": rp.get("date_debut_iso") or "",
+                "duree_jours": rp.get("duree_jours"),
+                "date_sortie": rp.get("date_fin") or "",
+                "date_sortie_iso": rp.get("date_fin_iso") or "",
+                "etat": "planifie",
+                "etat_label": "Planifié",
+                "motif_attente": "",
+            }
+        )
+
+    # 4. Patients sortis
     for dp in state.get("patients_sortis", []):
         nom = str(dp.get("nom") or "").strip()
         prenom = str(dp.get("prenom") or "").strip()
@@ -2975,6 +3099,7 @@ def page_patients_m7():
     counts = {
         "total": len(patients_list),
         "affectes": sum(1 for p in patients_list if p["etat"] == "affecte"),
+        "planifies": sum(1 for p in patients_list if p["etat"] == "planifie"),
         "en_attente": sum(1 for p in patients_list if p["etat"] == "en_attente"),
         "sortis": sum(1 for p in patients_list if p["etat"] == "sorti"),
     }
@@ -3451,6 +3576,36 @@ def api_optimize_live():
     )
 
 
+def _build_planning_calendar_days(horizon: int, start_date_iso: str | None = None) -> tuple[str, list[dict]]:
+    """Construit la liste des jours calendaires (J1..JN) avec dates réelles pour le calendrier de planification."""
+    from datetime import timedelta
+
+    weekdays_fr = ("Lun", "Mar", "Mer", "Jeu", "Ven", "Sam", "Dim")
+    base_dt = datetime.now()
+    if start_date_iso and str(start_date_iso).strip():
+        try:
+            base_dt = datetime.strptime(str(start_date_iso).strip(), "%Y-%m-%d")
+        except ValueError:
+            base_dt = datetime.now()
+
+    h = max(1, int(horizon or 1))
+    days = []
+    for idx in range(h):
+        d_dt = base_dt + timedelta(days=idx)
+        days.append(
+            {
+                "jour": idx + 1,
+                "code": f"J{idx + 1}",
+                "weekday": weekdays_fr[d_dt.weekday()],
+                "date_short": d_dt.strftime("%d/%m"),
+                "date_fr": d_dt.strftime("%d/%m/%Y"),
+                "date_iso": d_dt.strftime("%Y-%m-%d"),
+                "is_weekend": d_dt.weekday() >= 5,
+            }
+        )
+    return base_dt.strftime("%Y-%m-%d"), days
+
+
 @bp.route("/exemple.csv")
 def telecharger_exemple_csv():
     """Fournit un fichier CSV modèle prêt à télécharger pour les utilisateurs."""
@@ -3466,7 +3621,101 @@ def telecharger_exemple_csv():
     return Response(
         "\n".join(csv_lines) + "\n",
         mimetype="text/csv; charset=utf-8",
-        headers={"Content-Disposition": "attachment; filename=modele_m7_patients_lits.csv"},
+        headers={"Content-Disposition": "attachment; filename=modele_planification_lits_patients.csv"},
+    )
+
+
+@bp.route("/exemple.json")
+def telecharger_exemple_json():
+    """Fournit un fichier JSON modèle prêt à télécharger pour la planification générale."""
+    sample = {
+        "patients": [
+            {
+                "id": "PAT-01",
+                "nom": "Karim Benali",
+                "service": "cardiologie",
+                "urgency": 7,
+                "gender": "M",
+                "isolation_required": False,
+                "stay_duration": 3,
+                "arrival_day": 1,
+                "max_wait": 1,
+                "care_level": 2,
+                "required_equipment": ["monitor"],
+            },
+            {
+                "id": "PAT-02",
+                "nom": "Sara Amrani",
+                "service": "cardiologie",
+                "urgency": 5,
+                "gender": "F",
+                "isolation_required": False,
+                "stay_duration": 2,
+                "arrival_day": 2,
+                "max_wait": 2,
+                "care_level": 1,
+                "required_equipment": [],
+            },
+            {
+                "id": "PAT-03",
+                "nom": "Nadia Idrissi",
+                "service": "pneumologie",
+                "urgency": 8,
+                "gender": "F",
+                "isolation_required": True,
+                "stay_duration": 4,
+                "arrival_day": 1,
+                "max_wait": 1,
+                "care_level": 3,
+                "required_equipment": ["monitor", "oxygen"],
+            },
+        ],
+        "lits": [
+            {
+                "id": "L-01",
+                "hospital_id": "H001",
+                "service": "cardiologie",
+                "room_id": "CH-101",
+                "isolation": False,
+                "equipment": ["monitor"],
+                "care_level": 2,
+                "available": True,
+                "occupied": False,
+                "cleaning_days": 0,
+                "assignment_cost": 10,
+            },
+            {
+                "id": "L-02",
+                "hospital_id": "H001",
+                "service": "cardiologie",
+                "room_id": "CH-102",
+                "isolation": False,
+                "equipment": [],
+                "care_level": 2,
+                "available": True,
+                "occupied": False,
+                "cleaning_days": 0,
+                "assignment_cost": 8,
+            },
+            {
+                "id": "L-03",
+                "hospital_id": "H001",
+                "service": "pneumologie",
+                "room_id": "CH-201",
+                "isolation": True,
+                "equipment": ["monitor", "oxygen"],
+                "care_level": 3,
+                "available": True,
+                "occupied": False,
+                "cleaning_days": 0,
+                "assignment_cost": 12,
+            },
+        ],
+    }
+    return Response(
+        json.dumps(sample, ensure_ascii=False, indent=2) + "\n",
+        mimetype="application/json; charset=utf-8",
+        headers={"Content-Disposition": "attachment; filename=modele_planification_lits_patients.json"},
     )
 
 
@@ -3558,9 +3807,14 @@ def resultats_m7():
             active_choice="planification",
         )
 
+    date_debut_iso, calendar_days = _build_planning_calendar_days(
+        params["horizon_jours"],
+        request.form.get("date_debut_planification"),
+    )
     scenario_state = {
         "data": data,
         "horizon": params["horizon_jours"],
+        "date_debut": date_debut_iso,
         "fermetures_lits": params.get("fermetures_lits", {}),
         "non_mixite_chambres": params.get("non_mixite_chambres", True),
         "preset": request.form.get("active_preset", "custom"),
@@ -3619,8 +3873,573 @@ def resultats_m7():
         available_services=available_services,
         available_bed_ids=available_bed_ids,
         horizon=params["horizon_jours"],
+        date_debut_iso=date_debut_iso,
+        calendar_days=calendar_days,
+        calendar_days_json=json.dumps(calendar_days, ensure_ascii=False),
         nb_patients=len(data["patients"]),
         nb_lits=len(data["lits"]),
         scenario_state_json=json.dumps(scenario_state, ensure_ascii=False),
         result_json=json.dumps(result, ensure_ascii=False, indent=2),
     )
+
+
+# ==============================================================================
+# CALENDRIER ANNUEL DE L'HÔPITAL & AFFECTATION PROGRAMMÉE (NON URGENTE)
+# ==============================================================================
+
+MONTHS_FR = (
+    "Janvier",
+    "Février",
+    "Mars",
+    "Avril",
+    "Mai",
+    "Juin",
+    "Juillet",
+    "Août",
+    "Septembre",
+    "Octobre",
+    "Novembre",
+    "Décembre",
+)
+
+
+def _bed_cleaning_days(bed: dict) -> int:
+    """Retourne le nombre de jours de nettoyage d'un lit (uniquement pour les lits d'isolement, généralement 1)."""
+    if not bed.get("isolation"):
+        return 0
+    raw = bed.get("cleaning_days")
+    if raw is None or str(raw).strip() == "":
+        return 1
+    try:
+        return max(0, int(float(raw)))
+    except (ValueError, TypeError):
+        return 1
+
+
+def _parse_iso_date(raw: str | None):
+    if not raw or not str(raw).strip():
+        return None
+    try:
+        return datetime.strptime(str(raw).strip()[:10], "%Y-%m-%d").date()
+    except ValueError:
+        return None
+
+
+def _get_bed_calendar_events(bed: dict, reservations: list[dict]) -> list[dict]:
+    """Construit tous les intervalles d'occupation et de nettoyage (isolement) pour un lit donné."""
+    from datetime import timedelta
+
+    events: list[dict] = []
+    clean_days = _bed_cleaning_days(bed)
+    today = datetime.now().date()
+
+    # 1. Hospitalisation active en cours
+    if bed.get("occupied"):
+        start_d = _parse_iso_date(bed.get("admission_date_iso")) or today
+        end_d = _parse_iso_date(bed.get("expected_discharge_iso"))
+        if end_d is None:
+            stay_len = int(bed.get("stay_duration") or 3)
+            end_d = start_d + timedelta(days=max(1, stay_len))
+        if end_d <= start_d:
+            end_d = start_d + timedelta(days=1)
+
+        nom = str(bed.get("occupant_nom") or "").strip()
+        prenom = str(bed.get("occupant_prenom") or "").strip()
+        label = f"{prenom} {nom}".strip() if (nom or prenom) else str(bed.get("occupant_name") or "Occupé").strip()
+        short_lbl = nom or label
+        pid = str(bed.get("occupant_id") or "").strip()
+        is_iso = bool(bed.get("occupied_isolation"))
+        events.append(
+            {
+                "kind": "isolated" if is_iso else "active",
+                "start": start_d,
+                "end": end_d,
+                "label": short_lbl,
+                "detail": f"{label} ({pid or 'Actif'}) · du {start_d.strftime('%d/%m/%Y')} au {end_d.strftime('%d/%m/%Y')}",
+                "gender": str(bed.get("occupied_gender") or "").upper(),
+                "isolation": is_iso,
+                "res_id": "",
+            }
+        )
+        if clean_days > 0:
+            clean_end = end_d + timedelta(days=clean_days)
+            events.append(
+                {
+                    "kind": "cleaning",
+                    "start": end_d,
+                    "end": clean_end,
+                    "label": "Nettoyage",
+                    "detail": f"Nettoyage isolement ({clean_days} j) après {label} · {end_d.strftime('%d/%m/%Y')}",
+                    "gender": "",
+                    "isolation": False,
+                    "res_id": "",
+                }
+            )
+
+    # 2. Affectations programmées (réservations futures / planifiées)
+    for res in reservations:
+        if res.get("lit_id") != bed["id"]:
+            continue
+        start_d = _parse_iso_date(res.get("date_debut_iso"))
+        if start_d is None:
+            continue
+        end_d = _parse_iso_date(res.get("date_fin_iso"))
+        if end_d is None:
+            dur = max(1, int(res.get("duree_jours") or 1))
+            end_d = start_d + timedelta(days=dur)
+        if end_d <= start_d:
+            end_d = start_d + timedelta(days=1)
+
+        label = str(res.get("nom") or res.get("patient_id") or "Programmé").strip()
+        short_lbl = str(res.get("nom_famille") or label).strip()
+        is_iso = bool(res.get("isolement"))
+        events.append(
+            {
+                "kind": "isolated" if is_iso else "scheduled",
+                "start": start_d,
+                "end": end_d,
+                "label": short_lbl,
+                "detail": f"Programmé : {label} ({res.get('patient_id', '')}) · du {start_d.strftime('%d/%m/%Y')} au {end_d.strftime('%d/%m/%Y')}",
+                "gender": str(res.get("sexe") or "").upper(),
+                "isolation": is_iso,
+                "res_id": str(res.get("id") or ""),
+            }
+        )
+        res_clean = int(res.get("jours_nettoyage")) if res.get("jours_nettoyage") is not None else clean_days
+        if bed.get("isolation") and res_clean > 0:
+            clean_end = end_d + timedelta(days=res_clean)
+            events.append(
+                {
+                    "kind": "cleaning",
+                    "start": end_d,
+                    "end": clean_end,
+                    "label": "Nettoyage",
+                    "detail": f"Nettoyage isolement ({res_clean} j) après {label} · {end_d.strftime('%d/%m/%Y')}",
+                    "gender": "",
+                    "isolation": False,
+                    "res_id": str(res.get("id") or ""),
+                }
+            )
+
+    return events
+
+
+def _evaluate_bed_for_period(
+    bed: dict,
+    req_start,
+    req_duration: int,
+    all_beds: list[dict],
+    reservations: list[dict],
+    service: str,
+    care_level: int,
+    isolation_required: bool,
+    required_equipment: list[str],
+    gender: str,
+) -> tuple[bool, str, int]:
+    """Vérifie si un lit est cliniquement compatible et disponible sur [req_start, req_start + req_duration + nettoyage)."""
+    from datetime import timedelta
+
+    clean_days = _bed_cleaning_days(bed)
+    req_end = req_start + timedelta(days=max(1, req_duration))
+    req_end_with_clean = req_end + timedelta(days=clean_days)
+
+    if not bed.get("available", True):
+        return False, "Lit en maintenance / indisponible", clean_days
+    if str(bed.get("service", "")).strip().lower() != service.strip().lower():
+        return False, f"Service différent ({bed.get('service', '')})", clean_days
+    if isolation_required and not bed.get("isolation", False):
+        return False, "Chambre non isolée", clean_days
+    if float(bed.get("care_level") or 1) < float(care_level):
+        return False, f"Niveau de soins insuffisant (niv. {int(bed.get('care_level') or 1)} < {care_level})", clean_days
+
+    bed_eq = {str(e).strip().lower() for e in (bed.get("equipment") or []) if str(e).strip()}
+    missing_eq = [e for e in required_equipment if e.lower() not in bed_eq]
+    if missing_eq:
+        return False, f"Équipement(s) manquant(s) : {', '.join(missing_eq)}", clean_days
+
+    # Vérifier conflits d'intervalles (séjour + nettoyage) sur ce lit
+    events = _get_bed_calendar_events(bed, reservations)
+    for ev in events:
+        if req_start < ev["end"] and ev["start"] < req_end_with_clean:
+            if ev["kind"] == "cleaning":
+                return False, f"Jour de nettoyage isolement le {ev['start'].strftime('%d/%m/%Y')}", clean_days
+            return (
+                False,
+                f"Occupé / réservé par {ev['label']} du {ev['start'].strftime('%d/%m/%Y')} au {ev['end'].strftime('%d/%m/%Y')}",
+                clean_days,
+            )
+
+    # Vérifier la non-mixité et l'isolement dans la même chambre sur [req_start, req_end)
+    room_id = bed.get("room_id") or bed["id"]
+    for mate in all_beds:
+        if mate["id"] == bed["id"] or (mate.get("room_id") or mate["id"]) != room_id:
+            continue
+        for mev in _get_bed_calendar_events(mate, reservations):
+            if mev["kind"] == "cleaning":
+                continue
+            if req_start < mev["end"] and mev["start"] < req_end:
+                if isolation_required or mev["isolation"]:
+                    return False, f"Chambre {room_id} partagée avec un séjour incompatible sur cette période", clean_days
+                if gender in ("F", "M") and mev["gender"] in ("F", "M") and mev["gender"] != gender:
+                    return False, f"Non-mixité chambre {room_id} ({mev['label']} présent du {mev['start'].strftime('%d/%m')} au {mev['end'].strftime('%d/%m')})", clean_days
+
+    return True, "Disponible sur toute la période", clean_days
+
+
+@bp.route("/calendrier", methods=["GET"])
+def page_calendrier_hopital_m7():
+    """Page dédiée : Calendrier annuel de l'hôpital (12 mois) affichant l'occupation et le nettoyage de chaque lit."""
+    import calendar
+    from datetime import date, timedelta
+
+    state = load_saved_hospital()
+    now = datetime.now()
+    try:
+        year = int(request.args.get("annee") or now.year)
+        year = max(2020, min(2040, year))
+    except ValueError:
+        year = now.year
+    try:
+        month = int(request.args.get("mois") or now.month)
+        month = max(1, min(12, month))
+    except ValueError:
+        month = now.month
+
+    lits = state.get("lits", [])
+    reservations = state.get("reservations_lits", [])
+    weekdays_fr = ("Lun", "Mar", "Mer", "Jeu", "Ven", "Sam", "Dim")
+    today_date = now.date()
+
+    # Pré-calculer les événements de chaque lit une seule fois
+    bed_events_map = {b["id"]: _get_bed_calendar_events(b, reservations) for b in lits}
+
+    # Construire le résumé des 12 mois de l'année
+    months_nav = []
+    for m_idx in range(1, 13):
+        _, m_days = calendar.monthrange(year, m_idx)
+        m_start = date(year, m_idx, 1)
+        m_end = m_start + timedelta(days=m_days)
+        stays_count = 0
+        for evs in bed_events_map.values():
+            for ev in evs:
+                if ev["kind"] != "cleaning" and ev["start"] < m_end and ev["end"] > m_start:
+                    stays_count += 1
+        months_nav.append(
+            {
+                "num": m_idx,
+                "nom": MONTHS_FR[m_idx - 1],
+                "short": MONTHS_FR[m_idx - 1][:3],
+                "stays_count": stays_count,
+                "active": m_idx == month,
+            }
+        )
+
+    # Jours du mois sélectionné
+    _, num_days = calendar.monthrange(year, month)
+    month_days = []
+    for d_num in range(1, num_days + 1):
+        d_obj = date(year, month, d_num)
+        month_days.append(
+            {
+                "day": d_num,
+                "date_obj": d_obj,
+                "date_iso": d_obj.strftime("%Y-%m-%d"),
+                "date_short": d_obj.strftime("%d/%m"),
+                "weekday": weekdays_fr[d_obj.weekday()],
+                "is_weekend": d_obj.weekday() >= 5,
+                "is_today": d_obj == today_date,
+            }
+        )
+
+    # Matrice Lits × Jours du mois
+    calendar_rows = []
+    for bed in lits:
+        evs = bed_events_map.get(bed["id"], [])
+        clean_days = _bed_cleaning_days(bed)
+        cells = []
+        for dm in month_days:
+            d_obj = dm["date_obj"]
+            if not bed.get("available", True):
+                cells.append(
+                    {
+                        "state": "closed",
+                        "label": "Maint.",
+                        "detail": f"Lit {bed['id']} en maintenance",
+                        "res_id": "",
+                    }
+                )
+                continue
+            matched = None
+            for ev in evs:
+                if ev["start"] <= d_obj < ev["end"]:
+                    matched = ev
+                    if ev["kind"] != "cleaning":
+                        break
+            if matched:
+                cells.append(
+                    {
+                        "state": matched["kind"],
+                        "label": matched["label"],
+                        "detail": matched["detail"],
+                        "res_id": matched.get("res_id", ""),
+                    }
+                )
+            else:
+                cells.append(
+                    {
+                        "state": "free",
+                        "label": "Libre",
+                        "detail": f"Lit {bed['id']} disponible le {d_obj.strftime('%d/%m/%Y')}",
+                        "res_id": "",
+                    }
+                )
+        calendar_rows.append(
+            {
+                "lit_id": bed["id"],
+                "bloc": bed.get("bloc", ""),
+                "service": bed.get("service", ""),
+                "chambre": bed.get("room_id", bed["id"]),
+                "care_level": int(bed.get("care_level") or 1),
+                "isolation": bool(bed.get("isolation")),
+                "cleaning_days": clean_days,
+                "cells": cells,
+            }
+        )
+
+    services_list = sorted({b.get("service", "") for b in lits if b.get("service")})
+    blocs_list = sorted({b.get("bloc", "") for b in lits if b.get("bloc")})
+
+    return render_template(
+        "m7_calendrier.html",
+        saved_hospital=state,
+        year=year,
+        month=month,
+        month_name=MONTHS_FR[month - 1],
+        months_nav=months_nav,
+        month_days=month_days,
+        calendar_rows=calendar_rows,
+        reservations=reservations,
+        services_list=services_list,
+        blocs_list=blocs_list,
+        flash_success=request.args.get("msg"),
+        error=request.args.get("err"),
+    )
+
+
+@bp.route("/api/lits-disponibles-periode", methods=["POST"])
+def api_lits_disponibles_periode():
+    """Vérifie la disponibilité et compatibilité de chaque lit de l'hôpital sur une période [date_debut, date_debut + duree)."""
+    from datetime import timedelta
+
+    payload = request.get_json(silent=True) or {}
+    state = load_saved_hospital()
+    lits = state.get("lits", [])
+    reservations = state.get("reservations_lits", [])
+
+    service = str(payload.get("service") or "").strip().lower()
+    care_level = int(float(payload.get("care_level") or 1))
+    isolation_req = _parse_bool(payload.get("isolation_required", False), "isolement")
+    req_eq = _split_multi_items(payload.get("required_equipment", []))
+    gender = str(payload.get("gender") or "").strip().upper()
+    req_start = _parse_iso_date(payload.get("date_debut"))
+    try:
+        req_duration = max(1, min(90, int(payload.get("duree_jours") or 1)))
+    except (ValueError, TypeError):
+        req_duration = 1
+
+    if req_start is None:
+        return jsonify({"ok": False, "error": "Veuillez saisir une date d'entrée valide."}), 400
+    if not service:
+        return jsonify({"ok": False, "error": "Veuillez sélectionner un service médical."}), 400
+
+    req_end = req_start + timedelta(days=req_duration)
+    available_beds = []
+    unavailable_beds = []
+
+    for bed in lits:
+        if str(bed.get("service", "")).strip().lower() != service:
+            continue
+        ok, reason, clean_days = _evaluate_bed_for_period(
+            bed=bed,
+            req_start=req_start,
+            req_duration=req_duration,
+            all_beds=lits,
+            reservations=reservations,
+            service=service,
+            care_level=care_level,
+            isolation_required=isolation_req,
+            required_equipment=req_eq,
+            gender=gender,
+        )
+        bed_info = {
+            "id": bed["id"],
+            "bloc": bed.get("bloc", ""),
+            "service": bed.get("service", ""),
+            "room_id": bed.get("room_id", bed["id"]),
+            "care_level": int(bed.get("care_level") or 1),
+            "isolation": bool(bed.get("isolation")),
+            "cleaning_days": clean_days,
+            "equipment": bed.get("equipment") or [],
+            "assignment_cost": float(bed.get("assignment_cost") or 10),
+            "reason": reason,
+            "date_fin_nettoyage": (req_end + timedelta(days=clean_days)).strftime("%d/%m/%Y"),
+        }
+        if ok:
+            available_beds.append(bed_info)
+        else:
+            unavailable_beds.append(bed_info)
+
+    # Trier les lits disponibles : préférer non-isolement si non requis, puis coût croissant
+    available_beds.sort(
+        key=lambda b: (
+            0 if (bool(b["isolation"]) == isolation_req) else 1,
+            b["care_level"] - care_level,
+            b["assignment_cost"],
+            b["id"],
+        )
+    )
+
+    return jsonify(
+        {
+            "ok": True,
+            "periode": {
+                "date_debut": req_start.strftime("%d/%m/%Y"),
+                "date_fin": req_end.strftime("%d/%m/%Y"),
+                "duree_jours": req_duration,
+            },
+            "available": available_beds,
+            "unavailable": unavailable_beds,
+        }
+    )
+
+
+@bp.route("/affectation-programmee", methods=["GET", "POST"])
+def page_affectation_programmee_m7():
+    """Page dédiée : Affectation programmée (non urgente) sur une date et une durée choisies."""
+    from datetime import timedelta
+    from flask import redirect, url_for
+
+    state = load_saved_hospital()
+    lits = state.get("lits", [])
+    reservations = state.get("reservations_lits", [])
+
+    if request.method == "POST":
+        patient_id = (request.form.get("prg_id") or "").strip() or f"PRG-{len(reservations) + 1:02d}"
+        nom_famille = (request.form.get("prg_nom") or "").strip()
+        prenom = (request.form.get("prg_prenom") or "").strip()
+        full_name = f"{prenom} {nom_famille}".strip() or patient_id
+        age = _parse_patient_age(request.form.get("prg_age"))
+        gender = (request.form.get("prg_gender") or "F").strip().upper()
+        service = (request.form.get("prg_service") or "").strip().lower()
+        care_level = int(float(request.form.get("prg_care_level") or 2))
+        isolation_req = _parse_bool(request.form.get("prg_isolation", "false"), "isolement")
+        req_eq = _split_multi_items(request.form.get("prg_equipment", ""))
+        chosen_bed_id = (request.form.get("prg_bed_id") or "").strip()
+        req_start = _parse_iso_date(request.form.get("prg_start_date"))
+        try:
+            req_duration = max(1, min(90, int(request.form.get("prg_duration") or 1)))
+        except (ValueError, TypeError):
+            req_duration = 1
+
+        if req_start is None:
+            return redirect(url_for("m7.page_affectation_programmee_m7", err="Date d'entrée invalide."))
+        bed = next((b for b in lits if b["id"] == chosen_bed_id), None)
+        if bed is None:
+            return redirect(url_for("m7.page_affectation_programmee_m7", err="Veuillez sélectionner un lit disponible."))
+
+        ok, reason, clean_days = _evaluate_bed_for_period(
+            bed=bed,
+            req_start=req_start,
+            req_duration=req_duration,
+            all_beds=lits,
+            reservations=reservations,
+            service=service or bed.get("service", ""),
+            care_level=care_level,
+            isolation_required=isolation_req,
+            required_equipment=req_eq,
+            gender=gender,
+        )
+        if not ok:
+            return redirect(url_for("m7.page_affectation_programmee_m7", err=f"Lit {chosen_bed_id} non disponible : {reason}"))
+
+        req_end = req_start + timedelta(days=req_duration)
+        end_with_clean = req_end + timedelta(days=clean_days)
+        res_id = f"RES-{len(reservations) + 1:02d}-{int(datetime.now().timestamp()) % 10000}"
+
+        new_res = {
+            "id": res_id,
+            "patient_id": patient_id,
+            "nom_famille": nom_famille or full_name,
+            "prenom": prenom,
+            "nom": full_name,
+            "age": age,
+            "sexe": gender if gender in ("F", "M") else "",
+            "service": bed.get("service", service),
+            "bloc": bed.get("bloc", ""),
+            "chambre": bed.get("room_id", bed["id"]),
+            "lit_id": bed["id"],
+            "isolement": isolation_req,
+            "niveau_soins": care_level,
+            "equipements": req_eq,
+            "date_debut": req_start.strftime("%d/%m/%Y"),
+            "date_debut_iso": req_start.strftime("%Y-%m-%d"),
+            "duree_jours": req_duration,
+            "date_fin": req_end.strftime("%d/%m/%Y"),
+            "date_fin_iso": req_end.strftime("%Y-%m-%d"),
+            "jours_nettoyage": clean_days,
+            "date_fin_nettoyage_iso": end_with_clean.strftime("%Y-%m-%d"),
+            "horodatage": datetime.now().strftime("%d/%m/%Y %H:%M"),
+        }
+        state.setdefault("reservations_lits", []).insert(0, new_res)
+        save_hospital_state(state)
+
+        clean_note = f" (+ {clean_days} j nettoyage isolement)" if clean_days > 0 else ""
+        return redirect(
+            url_for(
+                "m7.page_affectation_programmee_m7",
+                msg=f"Affectation programmée enregistrée : {full_name} sur le lit {bed['id']} du {new_res['date_debut']} au {new_res['date_fin']}{clean_note}.",
+            )
+        )
+
+    all_services = sorted(
+        {
+            *(b.get("service", "") for b in lits if b.get("service")),
+            *(s for bl in state.get("blocs", []) for s in bl.get("services", [])),
+        }
+    )
+    if not all_services:
+        all_services = ["cardiologie", "pneumologie", "reanimation", "urgences", "chirurgie", "infectiologie", "pediatrie"]
+
+    next_prg_id = f"PRG-{len(reservations) + 1:02d}"
+    return render_template(
+        "m7_affectation_programmee.html",
+        saved_hospital=state,
+        reservations=reservations,
+        all_services=all_services,
+        next_prg_id=next_prg_id,
+        today_iso=datetime.now().strftime("%Y-%m-%d"),
+        flash_success=request.args.get("msg"),
+        error=request.args.get("err"),
+    )
+
+
+@bp.route("/affectation-programmee/annuler", methods=["POST"])
+def annuler_affectation_programmee_m7():
+    """Annule une affectation programmée et libère la période dans le calendrier de l'hôpital."""
+    from flask import redirect, url_for
+
+    state = load_saved_hospital()
+    res_id = (request.form.get("res_id") or "").strip()
+    next_page = (request.form.get("next") or "programmee").strip()
+    before = len(state.get("reservations_lits", []))
+    state["reservations_lits"] = [r for r in state.get("reservations_lits", []) if r.get("id") != res_id]
+    if len(state["reservations_lits"]) < before:
+        save_hospital_state(state)
+        msg = "Affectation programmée annulée avec succès."
+    else:
+        msg = "Affectation introuvable."
+    if next_page == "calendrier":
+        return redirect(url_for("m7.page_calendrier_hopital_m7", msg=msg))
+    if next_page == "patients":
+        return redirect(url_for("m7.page_patients_m7", msg=msg))
+    return redirect(url_for("m7.page_affectation_programmee_m7", msg=msg))

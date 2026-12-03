@@ -7,7 +7,7 @@
 <style>
     .m7-patients-kpis {
         display: grid;
-        grid-template-columns: repeat(4, minmax(0, 1fr));
+        grid-template-columns: repeat(5, minmax(0, 1fr));
         gap: 0.85rem;
         margin-bottom: 1.15rem;
     }
@@ -72,6 +72,11 @@
         background: #ecfdf5;
         color: #047857;
         border: 1px solid #a7f3d0;
+    }
+    .m7-state-badge.planifie {
+        background: #f0fdfa;
+        color: #0f766e;
+        border: 1px solid #5eead4;
     }
     .m7-state-badge.en_attente {
         background: #fffbeb;
@@ -144,6 +149,8 @@
             </div>
             <div class="m7-quick-actions">
                 <a href="{{ url_for('m7.page_m7') }}" class="m7-btn m7-btn-outline">← Tableau de Bord</a>
+                <a href="{{ url_for('m7.page_calendrier_hopital_m7') }}" class="m7-btn m7-btn-outline">Calendrier Hôpital</a>
+                <a href="{{ url_for('m7.page_affectation_programmee_m7') }}" class="m7-btn m7-btn-outline">Affectation Programmée</a>
                 <a href="{{ url_for('m7.page_hopital_plan_m7') }}" class="m7-btn m7-btn-navy">Visualiser l'Hôpital</a>
                 <a href="{{ url_for('m7.page_affectation_m7') }}" class="m7-btn m7-btn-primary">Affectation des Patients →</a>
             </div>
@@ -169,6 +176,11 @@
             <div class="m7-kpi-value-row"><strong class="m7-kpi-number">{{ counts.affectes }}</strong></div>
             <span class="m7-kpi-foot">Actuellement en lit</span>
         </div>
+        <div class="m7-kpi-tile tone-teal">
+            <span class="m7-kpi-label">Planifiés</span>
+            <div class="m7-kpi-value-row"><strong class="m7-kpi-number">{{ counts.planifies }}</strong></div>
+            <span class="m7-kpi-foot">Séjours programmés</span>
+        </div>
         <div class="m7-kpi-tile tone-amber">
             <span class="m7-kpi-label">En attente</span>
             <div class="m7-kpi-value-row"><strong class="m7-kpi-number">{{ counts.en_attente }}</strong></div>
@@ -192,6 +204,7 @@
             <select id="pat-filter-state">
                 <option value="ALL">Tous les états</option>
                 <option value="affecte">Affecté</option>
+                <option value="planifie">Planifié</option>
                 <option value="en_attente">En attente</option>
                 <option value="sorti">Sorti</option>
             </select>
@@ -213,7 +226,7 @@
                 <option value="entry_asc">Date d'entrée (plus ancienne)</option>
                 <option value="exit_asc">Date de sortie (plus proche)</option>
                 <option value="exit_desc">Date de sortie (plus lointaine)</option>
-                <option value="state_asc">État (Affecté / En attente / Sorti)</option>
+                <option value="state_asc">État (Affecté / Planifié / En attente / Sorti)</option>
             </select>
         </div>
         <div>
@@ -253,6 +266,7 @@
     (function () {
         const PATIENTS = {{ patients_json | safe }};
         const SORTIE_URL = "{{ url_for('m7.sortie_patient_m7') }}";
+        const ANNULER_PRG_URL = "{{ url_for('m7.annuler_affectation_programmee_m7') }}";
         const AFFECTATION_URL = "{{ url_for('m7.page_affectation_m7') }}";
 
         const searchEl = document.getElementById("pat-search");
@@ -264,7 +278,7 @@
         const tbody = document.getElementById("m7-patients-tbody");
         const visibleCountEl = document.getElementById("pat-visible-count");
 
-        const stateOrder = { affecte: 1, en_attente: 2, sorti: 3 };
+        const stateOrder = { affecte: 1, planifie: 2, en_attente: 3, sorti: 4 };
 
         const esc = (s) => String(s ?? "")
             .replace(/&/g, "&amp;")
@@ -352,7 +366,7 @@
                 const bedInfo = p.lit_id ? `<div style="font-size:0.75rem; color:#64748b;">Lit <strong>${esc(p.lit_id)}</strong>${p.chambre ? ` · Ch. ${esc(p.chambre)}` : ""}</div>` : "";
                 const entryTxt = p.date_entree ? esc(p.date_entree) : '<span style="color:#94a3b8;">—</span>';
                 const exitTxt = p.date_sortie
-                    ? `${esc(p.date_sortie)}${p.etat === "affecte" ? '<div style="font-size:0.71rem; color:#64748b;">Estimée</div>' : ""}`
+                    ? `${esc(p.date_sortie)}${p.etat === "affecte" ? '<div style="font-size:0.71rem; color:#64748b;">Estimée</div>' : (p.etat === "planifie" ? '<div style="font-size:0.71rem; color:#0f766e;">Prévue</div>' : "")}`
                     : '<span style="color:#94a3b8;">Non précisée</span>';
 
                 let actionHtml = '<span style="color:#94a3b8;">—</span>';
@@ -362,6 +376,16 @@
                             <input type="hidden" name="bed_id" value="${esc(p.lit_id)}">
                             <button type="submit" class="m7-btn m7-btn-outline" style="padding:0.32rem 0.72rem; font-size:0.78rem; color:#be123c; border-color:#fecdd3;">
                                 Sortie
+                            </button>
+                        </form>
+                    `;
+                } else if (p.etat === "planifie" && p.res_id) {
+                    actionHtml = `
+                        <form method="post" action="${ANNULER_PRG_URL}" style="display:inline;">
+                            <input type="hidden" name="res_id" value="${esc(p.res_id)}">
+                            <input type="hidden" name="next" value="patients">
+                            <button type="submit" class="m7-btn m7-btn-outline" style="padding:0.32rem 0.72rem; font-size:0.78rem; color:#be123c; border-color:#fecdd3;">
+                                Annuler
                             </button>
                         </form>
                     `;

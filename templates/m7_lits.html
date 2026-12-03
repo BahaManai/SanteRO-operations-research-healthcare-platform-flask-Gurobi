@@ -49,6 +49,12 @@
                 <p>{{ saved_hospital.nom_etablissement or "Aucun établissement configuré" }}{% if saved_hospital.derniere_mise_a_jour %} · Dernière mise à jour ({{ saved_hospital.derniere_mise_a_jour }}){% endif %}</p>
             </div>
             <div class="m7-hero-actions">
+                <a href="{{ url_for('m7.page_calendrier_hopital_m7') }}" class="m7-btn m7-btn-outline" style="padding:0.58rem 1.05rem;">
+                    <i class="fa-solid fa-calendar-days" aria-hidden="true"></i> Calendrier Hôpital
+                </a>
+                <a href="{{ url_for('m7.page_affectation_programmee_m7') }}" class="m7-btn m7-btn-outline" style="padding:0.58rem 1.05rem;">
+                    <i class="fa-solid fa-calendar-plus" aria-hidden="true"></i> Affectation Programmée
+                </a>
                 <a href="{{ url_for('m7.page_patients_m7') }}" class="m7-btn m7-btn-outline" style="padding:0.58rem 1.05rem;">
                     <i class="fa-solid fa-users" aria-hidden="true"></i> Liste des Patients
                 </a>

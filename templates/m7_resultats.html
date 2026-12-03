@@ -1,46 +1,140 @@
 {% extends "base.html" %}
 
-{% block title %}Résultats de l'Affectation des Patients aux Lits{% endblock %}
+{% block title %}Calendrier de Planification{% endblock %}
 
 {% block extra_css %}
 <link rel="stylesheet" href="{{ url_for('static', filename='css/hospital-map.css') }}">
 <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.7.2/css/all.min.css">
 <style>
-    .m7-panel { background: #fff; border: 1px solid #e2e8f0; border-radius: 14px; padding: 1.25rem; margin-bottom: 1.15rem; box-shadow: 0 1px 3px rgba(15,23,42,.04); }
-    .m7-panel h2 { font-size: 1.12rem; color: #0f172a; margin-bottom: .45rem; font-weight: 750; }
-    .m7-panel h3 { font-size: .98rem; color: #1e293b; margin: .95rem 0 .45rem; font-weight: 700; }
-    .m7-panel p, .m7-hint { color: #475569; font-size: .89rem; }
+    @page {
+        size: landscape;
+        margin: 10mm;
+    }
 
-    .m7-saved-banner { padding: 1rem 1.2rem; margin-bottom: 1.15rem; border-radius: 12px; background: #ecfdf5; border: 1px solid #6ee7b7; color: #065f46; display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: .75rem; }
+    .m7-panel {
+        background: #fff;
+        border: 1px solid #e2e8f0;
+        border-radius: 14px;
+        padding: 1.25rem;
+        margin-bottom: 1.15rem;
+        box-shadow: 0 1px 3px rgba(15, 23, 42, .04);
+    }
+    .m7-panel h2 { font-size: 1.1rem; color: #0f172a; margin: 0 0 .35rem; font-weight: 750; }
+    .m7-panel h3 { font-size: .96rem; color: #1e293b; margin: 1rem 0 .45rem; font-weight: 700; }
+    .m7-panel p, .m7-hint { color: #475569; font-size: .88rem; }
 
-    .m7-status { display: inline-flex; align-items: center; gap: .35rem; padding: .24rem .7rem; background: #ecfdf5; color: #065f46; border: 1px solid #a7f3d0; border-radius: 999px; font-weight: 750; font-size: .82rem; }
-    .m7-status.waiting { background: #fffbeb; color: #92400e; border-color: #fde68a; }
+    .m7-export-btn-excel {
+        background: #059669;
+        color: #fff;
+        border: 1px solid #059669;
+    }
+    .m7-export-btn-excel:hover {
+        background: #047857;
+        border-color: #047857;
+        color: #fff;
+    }
 
-    /* Interactive Architectural Allocation Floor Explorer */
-    .m7-day-tabs { display: flex; gap: .4rem; flex-wrap: wrap; margin: .75rem 0; }
-    .m7-day-tab { border: 1px solid #cbd5e1; background: #f8fafc; color: #334155; border-radius: 8px; padding: .38rem .8rem; font: inherit; font-size: .82rem; font-weight: 700; cursor: pointer; transition: all .15s ease; }
-    .m7-day-tab.active { background: #0f172a; color: #fff; border-color: #0f172a; }
-    .m7-alloc-depts-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); gap: .9rem; margin-top: .5rem; }
+    .m7-cal-toolbar {
+        display: flex;
+        justify-content: space-between;
+        align-items: center;
+        flex-wrap: wrap;
+        gap: .75rem;
+        margin-bottom: .85rem;
+    }
+    .m7-cal-filters {
+        display: flex;
+        align-items: center;
+        gap: .55rem;
+        flex-wrap: wrap;
+    }
+    .m7-cal-filters select,
+    .m7-cal-filters input {
+        padding: .42rem .65rem;
+        border: 1px solid #cbd5e1;
+        border-radius: 8px;
+        font: inherit;
+        font-size: .83rem;
+        background: #fff;
+        color: #0f172a;
+    }
 
-    /* Gantt & Tables */
-    .m7-legend { display: flex; flex-wrap: wrap; gap: .75rem; margin: .55rem 0 .85rem; font-size: .8rem; color: #334155; }
+    /* Legend & Status Colors */
+    .m7-legend {
+        display: flex;
+        flex-wrap: wrap;
+        gap: .75rem;
+        margin: .35rem 0 .9rem;
+        font-size: .79rem;
+        color: #334155;
+    }
     .m7-legend-item { display: inline-flex; align-items: center; gap: .35rem; font-weight: 600; }
-    .m7-legend-swatch { width: 13px; height: 13px; border-radius: 3px; display: inline-block; border: 1px solid rgba(0,0,0,.12); }
-    .cell-occupied { background: #eff6ff; color: #1e40af; border-color: #93c5fd; font-weight: 700; }
-    .cell-isolated { background: #fdf4ff; color: #86198f; border-color: #e879f9; font-weight: 700; }
-    .cell-cleaning { background: #fefce8; color: #854d0e; border-color: #fde047; font-style: italic; }
-    .cell-free { background: #ecfdf5; color: #065f46; border-color: #6ee7b7; }
-    .cell-closed { background: #f1f5f9; color: #64748b; border-color: #cbd5e1; text-decoration: line-through; }
-    .cell-blocked_iso { background: #fff1f2; color: #9f1239; border-color: #fda4af; font-size: .77rem; }
-    .cell-initial_occupied { background: #eef2ff; color: #3730a3; border-color: #a5b4fc; font-weight: 600; }
+    .m7-legend-swatch {
+        width: 13px;
+        height: 13px;
+        border-radius: 3px;
+        display: inline-block;
+        border: 1px solid rgba(0, 0, 0, .14);
+    }
 
-    .m7-table-wrap { overflow-x: auto; margin-top: .5rem; border: 1px solid #e2e8f0; border-radius: 10px; }
-    .m7-table { width: 100%; border-collapse: collapse; font-size: .86rem; }
-    .m7-table th, .m7-table td { padding: .58rem .62rem; text-align: left; border-bottom: 1px solid #e2e8f0; vertical-align: middle; }
-    .m7-table th { background: #f8fafc; color: #1e293b; font-weight: 700; font-size: .79rem; }
-    .m7-gantt-table th, .m7-gantt-table td { text-align: center; padding: .5rem .42rem; border: 1px solid #e2e8f0; }
-    .m7-gantt-table th:first-child, .m7-gantt-table td:first-child { text-align: left; min-width: 180px; background: #f8fafc; position: sticky; left: 0; }
-    .m7-day-pill { display: block; padding: .32rem .44rem; border-radius: 6px; border: 1px solid transparent; font-size: .8rem; white-space: nowrap; }
+    .cell-occupied { background: #dbeafe; color: #1e40af; border-color: #93c5fd; font-weight: 700; }
+    .cell-isolated { background: #fae8ff; color: #86198f; border-color: #e879f9; font-weight: 700; }
+    .cell-cleaning { background: #fef9c3; color: #854d0e; border-color: #fde047; font-style: italic; }
+    .cell-free { background: #ecfdf5; color: #065f46; border-color: #a7f3d0; }
+    .cell-closed { background: #f1f5f9; color: #64748b; border-color: #cbd5e1; text-decoration: line-through; }
+    .cell-blocked_iso { background: #ffe4e6; color: #9f1239; border-color: #fda4af; font-size: .75rem; }
+    .cell-initial_occupied { background: #e0e7ff; color: #3730a3; border-color: #a5b4fc; font-weight: 650; }
+
+    /* Calendar Grid Table */
+    .m7-table-wrap {
+        overflow-x: auto;
+        margin-top: .45rem;
+        border: 1px solid #e2e8f0;
+        border-radius: 10px;
+    }
+    .m7-table { width: 100%; border-collapse: collapse; font-size: .85rem; }
+    .m7-table th, .m7-table td {
+        padding: .55rem .6rem;
+        text-align: left;
+        border-bottom: 1px solid #e2e8f0;
+        vertical-align: middle;
+    }
+    .m7-table th { background: #f8fafc; color: #1e293b; font-weight: 700; font-size: .78rem; }
+
+    .m7-cal-table th, .m7-cal-table td {
+        text-align: center;
+        padding: .46rem .38rem;
+        border: 1px solid #e2e8f0;
+        min-width: 82px;
+    }
+    .m7-cal-table th.is-weekend,
+    .m7-cal-table td.is-weekend {
+        background: #f8fafc;
+    }
+    .m7-cal-table th:first-child,
+    .m7-cal-table td:first-child {
+        text-align: left;
+        min-width: 195px;
+        background: #f8fafc;
+        position: sticky;
+        left: 0;
+        z-index: 2;
+        border-right: 2px solid #cbd5e1;
+    }
+    .m7-cal-head-day { display: block; font-size: .78rem; font-weight: 800; color: #0f172a; }
+    .m7-cal-head-date { display: block; font-size: .71rem; font-weight: 600; color: #64748b; margin-top: 1px; }
+    .m7-day-pill {
+        display: block;
+        padding: .34rem .42rem;
+        border-radius: 6px;
+        border: 1px solid transparent;
+        font-size: .78rem;
+        white-space: nowrap;
+        overflow: hidden;
+        text-overflow: ellipsis;
+        max-width: 130px;
+        margin: 0 auto;
+    }
 
     .m7-badge { display: inline-block; padding: .14rem .48rem; border-radius: 999px; font-size: .74rem; font-weight: 700; }
     .m7-badge-urg-high { background: #ffe4e6; color: #be123c; }
@@ -48,34 +142,69 @@
     .m7-badge-urg-low { background: #e0f2fe; color: #0369a1; }
     .m7-badge-iso { background: #fae8ff; color: #86198f; }
 
-    .m7-progress-wrap { display: flex; align-items: center; gap: .6rem; min-width: 150px; }
-    .m7-progress-bar { flex: 1; height: 8px; background: #e2e8f0; border-radius: 999px; overflow: hidden; }
-    .m7-progress-fill { height: 100%; border-radius: 999px; background: #0d9488; }
-    .m7-progress-fill.high { background: #e11d48; }
-    .m7-progress-fill.med { background: #d97706; }
-
     .m7-wait-cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); gap: .75rem; margin-top: .65rem; }
     .m7-wait-card { background: #fffbeb; border: 1px solid #fde68a; border-left: 4px solid #d97706; border-radius: 10px; padding: .85rem 1rem; }
     .m7-wait-card-head { display: flex; justify-content: space-between; align-items: center; gap: .5rem; margin-bottom: .32rem; }
     .m7-wait-reason { color: #78350f; font-size: .84rem; line-height: 1.4; }
 
-    .m7-charts-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(310px, 1fr)); gap: 1rem; margin-top: .65rem; }
-    .m7-chart-card { background: #fff; border: 1px solid #e2e8f0; border-radius: 10px; padding: .5rem; overflow: hidden; }
-
-    .m7-whatif-bar { background: #f8fafc; border: 1px solid #cbd5e1; border-radius: 14px; padding: 1rem 1.2rem; margin-bottom: 1.15rem; }
-    .m7-whatif-actions { display: flex; flex-wrap: wrap; gap: .6rem; margin-top: .65rem; align-items: center; }
-    .m7-whatif-form { display: inline-flex; align-items: center; gap: .35rem; background: #fff; border: 1px solid #cbd5e1; border-radius: 8px; padding: .3rem .45rem; }
-    .m7-whatif-form select { padding: .28rem .45rem; border: 1px solid #cbd5e1; border-radius: 6px; font: inherit; font-size: .81rem; }
-    .m7-whatif-diff { margin-top: .85rem; padding: .85rem 1rem; background: #fff; border: 1px solid #cbd5e1; border-left: 4px solid #0d9488; border-radius: 8px; }
-    .m7-diff-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(160px, 1fr)); gap: .6rem; margin-top: .5rem; font-size: .84rem; }
+    .m7-whatif-diff { margin-bottom: 1.15rem; padding: .95rem 1.15rem; background: #fff; border: 1px solid #cbd5e1; border-left: 4px solid #0d9488; border-radius: 10px; }
+    .m7-diff-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(160px, 1fr)); gap: .6rem; margin-top: .55rem; font-size: .84rem; }
     .m7-diff-item { background: #f8fafc; padding: .48rem .65rem; border-radius: 7px; border: 1px solid #e2e8f0; }
 
-    .m7-compare-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); gap: 1rem; margin-top: .65rem; }
-    .m7-compare-box { background: #f8fafc; border: 1px solid #e2e8f0; border-radius: 10px; padding: 1rem; }
+    .m7-charts-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(310px, 1fr)); gap: 1rem; margin-top: .65rem; }
+    .m7-chart-card { background: #fff; border: 1px solid #e2e8f0; border-radius: 10px; padding: .5rem; overflow: hidden; }
     .m7-empty { color: #64748b; padding: .4rem 0; }
 
+    .m7-print-header { display: none; }
+
     @media print {
-        .m7-hospital-topbar, .m7-whatif-bar, .navbar { display: none !important; }
+        body {
+            background: #fff !important;
+            -webkit-print-color-adjust: exact !important;
+            print-color-adjust: exact !important;
+        }
+        .navbar,
+        header.m7-page-hero,
+        .m7-no-print,
+        .m7-cal-filters,
+        .m7-charts-details {
+            display: none !important;
+        }
+        .m7-print-header {
+            display: flex !important;
+            justify-content: space-between;
+            align-items: baseline;
+            border-bottom: 2px solid #0f172a;
+            padding-bottom: 6px;
+            margin-bottom: 10px;
+        }
+        .m7-print-header h1 { font-size: 15pt; margin: 0; color: #0f172a; }
+        .m7-print-header span { font-size: 9pt; color: #475569; }
+        .m7-cc-shell { padding: 0 !important; max-width: 100% !important; }
+        .m7-panel {
+            box-shadow: none !important;
+            border: 1px solid #cbd5e1 !important;
+            padding: 8px !important;
+            margin-bottom: 10px !important;
+            break-inside: avoid-page;
+        }
+        .m7-kpi-strip {
+            grid-template-columns: repeat(5, 1fr) !important;
+            gap: 6px !important;
+            margin-bottom: 10px !important;
+        }
+        .m7-kpi-tile { padding: 6px 8px !important; box-shadow: none !important; }
+        .m7-table-wrap { overflow: visible !important; border-radius: 4px !important; }
+        .m7-cal-table { font-size: 8pt !important; width: 100% !important; }
+        .m7-cal-table th, .m7-cal-table td { padding: 3px 4px !important; min-width: 0 !important; }
+        .m7-cal-table th:first-child, .m7-cal-table td:first-child { position: static !important; min-width: 135px !important; }
+        .m7-day-pill {
+            font-size: 7.5pt !important;
+            padding: 2px 3px !important;
+            max-width: none !important;
+            -webkit-print-color-adjust: exact !important;
+            print-color-adjust: exact !important;
+        }
     }
 </style>
 {% endblock %}
@@ -83,244 +212,153 @@
 {% block content %}
 <div class="m7-cc-shell" id="m7-results-shell">
 
-    <!-- TITRE PLEINE LARGEUR SOUS LA NAVBAR -->
+    <!-- EN-TÊTE DÉDIÉ À L'IMPRESSION PAYSAGE -->
+    <div class="m7-print-header">
+        <h1>Calendrier de Planification</h1>
+        <span>
+            {% if calendar_days %}Du {{ calendar_days[0].date_fr }} au {{ calendar_days[-1].date_fr }} · {% endif %}
+            {{ horizon }} jour(s) · {{ nb_lits }} lit(s) · {{ nb_patients }} patient(s) ({{ result.solution.patients_affectes }} affecté(s))
+        </span>
+    </div>
+
+    <!-- HERO PLEINE LARGEUR SOUS LA NAVBAR -->
     <header class="m7-page-hero">
         <div class="m7-page-hero-inner">
             <div>
-                <h1>Résultats de l'affectation dynamique</h1>
-                <p>{{ nb_patients }} patient(s) analysé(s) · {{ nb_lits }} lit(s) · Horizon {{ horizon }} jour(s) · Résolu en {{ "%.4f"|format(result.temps) }} s</p>
+                <h1>Calendrier de Planification</h1>
+                <p>
+                    {% if calendar_days %}Du {{ calendar_days[0].date_fr }} au {{ calendar_days[-1].date_fr }} · {% endif %}
+                    Durée : {{ horizon }} jour(s) · {{ nb_lits }} lit(s) · {{ nb_patients }} patient(s) · Résolu en {{ "%.4f"|format(result.temps) }} s
+                </p>
             </div>
             <div class="m7-quick-actions">
-                <a class="m7-btn m7-btn-outline" href="{{ url_for('m7.page_m7') }}"><i class="fa-solid fa-chart-line" aria-hidden="true"></i> Tableau de Bord</a>
-                <a class="m7-btn m7-btn-navy" href="{{ url_for('m7.page_hopital_plan_m7') }}"><i class="fa-solid fa-hospital" aria-hidden="true"></i> Visualiser l'Hôpital</a>
-                <a class="m7-btn m7-btn-primary" href="{{ url_for('m7.page_affectation_m7') }}"><i class="fa-solid fa-truck-medical" aria-hidden="true"></i> Nouvelle Affectation</a>
+                <button type="button" class="m7-btn m7-export-btn-excel" id="export-excel-btn">
+                    <i class="fa-solid fa-file-excel" aria-hidden="true"></i> Exporter Excel
+                </button>
+                <button type="button" class="m7-btn m7-btn-navy" id="export-json-btn">
+                    <i class="fa-solid fa-file-code" aria-hidden="true"></i> Exporter JSON
+                </button>
+                <button type="button" class="m7-btn m7-btn-primary" id="print-landscape-btn" onclick="window.print()">
+                    <i class="fa-solid fa-print" aria-hidden="true"></i> Imprimer (Paysage)
+                </button>
                 <form method="post" action="{{ url_for('m7.page_affectation_m7') }}" style="display:inline;">
                     <input type="hidden" name="action" value="edit">
                     <input type="hidden" name="scenario_state_json" value="{{ scenario_state_json }}">
-                    <button type="submit" class="m7-btn m7-btn-outline"><i class="fa-solid fa-pen-to-square" aria-hidden="true"></i> Modifier les entrées</button>
+                    <button type="submit" class="m7-btn m7-btn-outline">
+                        <i class="fa-solid fa-pen-to-square" aria-hidden="true"></i> Modifier les données
+                    </button>
                 </form>
-                <button type="button" class="m7-btn m7-btn-outline" id="export-csv-btn"><i class="fa-solid fa-download" aria-hidden="true"></i> CSV</button>
-                <button type="button" class="m7-btn m7-btn-outline" id="export-json-btn"><i class="fa-solid fa-download" aria-hidden="true"></i> JSON</button>
-                <button type="button" class="m7-btn m7-btn-outline" onclick="window.print()"><i class="fa-solid fa-print" aria-hidden="true"></i> Imprimer</button>
+                <a class="m7-btn m7-btn-outline" href="{{ url_for('m7.page_affectation_m7', choix='planification') }}">
+                    ← Planification
+                </a>
             </div>
         </div>
     </header>
 
-    {% if saved_confirmation %}
-    <div class="m7-saved-banner" role="status">
-        <div>
-            <strong><i class="fa-solid fa-circle-check" aria-hidden="true"></i> Admission d'urgence synchronisée dans l'hôpital</strong>
-            <div style="font-size:.86rem; margin-top:.15rem;">{{ saved_confirmation }}</div>
+    {% if what_if_report %}
+    <div class="m7-whatif-diff" role="status">
+        <strong style="color:#0f172a;">Impact mesuré : {{ what_if_report.libelle }}</strong>
+        <div class="m7-diff-grid">
+            <div class="m7-diff-item"><span style="color:#64748b; display:block; font-size:.74rem;">Patients admis</span><strong>{{ what_if_report.admis_avant }} → {{ what_if_report.admis_apres }}</strong></div>
+            <div class="m7-diff-item"><span style="color:#64748b; display:block; font-size:.74rem;">Liste d'attente</span><strong>{{ what_if_report.attente_avant }} → {{ what_if_report.attente_apres }}</strong></div>
+            <div class="m7-diff-item"><span style="color:#64748b; display:block; font-size:.74rem;">Attente moyenne</span><strong>{{ "%.2f"|format(what_if_report.attente_moy_avant) }} j → {{ "%.2f"|format(what_if_report.attente_moy_apres) }} j</strong></div>
+            <div class="m7-diff-item"><span style="color:#64748b; display:block; font-size:.74rem;">Coût d'affectation</span><strong>{{ "%.2f"|format(what_if_report.cout_avant) }} → {{ "%.2f"|format(what_if_report.cout_apres) }}</strong></div>
         </div>
-        <a class="m7-btn m7-btn-primary" href="{{ url_for('m7.page_hopital_plan_m7') }}">Inspecter sur le plan interactif →</a>
     </div>
     {% endif %}
 
-    {% if waiting_recorded_notice %}
-    <div class="m7-saved-banner" role="status" style="background:#fffbeb; border-color:#fcd34d; color:#92400e;">
-        <div>
-            <strong><i class="fa-regular fa-clock" aria-hidden="true"></i> Mise en liste d'attente enregistrée dans l'hôpital</strong>
-            <div style="font-size:.86rem; margin-top:.15rem;">{{ waiting_recorded_notice }}</div>
-        </div>
-        <a class="m7-btn m7-btn-outline" href="{{ url_for('m7.page_hopital_plan_m7') }}">Voir la liste d'attente sur le plan →</a>
-    </div>
-    {% endif %}
-
-    <!-- BEFORE / AFTER OPTIMIZATION COMPARISON -->
-    {% set init_occ = namespace(count=0, unavail=0) %}
-    {% for b in result.solution.planning_lits|default([]) %}
-        {% if b.jours and b.jours[0].etat == 'initial_occupied' %}{% set init_occ.count = init_occ.count + 1 %}{% endif %}
-        {% if b.jours and b.jours[0].etat == 'closed' %}{% set init_occ.unavail = init_occ.unavail + 1 %}{% endif %}
-    {% endfor %}
-    {% set avail_before = nb_lits - init_occ.count - init_occ.unavail %}
-    {% set new_allocs = result.solution.patients_affectes|default(0) %}
-    {% set avail_after = [0, avail_before - new_allocs]|max %}
-    {% set denom_beds = [1, nb_lits - init_occ.unavail]|max %}
-    <section class="m7-allocation-banner" aria-label="Comparaison Avant et Après Optimisation">
-        <div class="m7-allocation-head">
-            <div>
-                <strong style="font-size:.96rem; color:#0f172a;">Synthèse Avant / Après Optimisation Gurobi</strong>
-                <span style="font-size:.8rem; color:#475569; margin-left:.45rem;">Impact direct du moteur mathématique sur la capacité hospitalière</span>
-            </div>
-            <span class="m7-status{% if result.solution.liste_attente %} waiting{% endif %}">
-                Statut : {{ result.statut }} · {{ result.solution.kpi.taux_admission_pct|default(0) }} % admis
-            </span>
-        </div>
-        <div class="m7-before-after-grid">
-            <div class="m7-ba-card">
-                <div class="m7-ba-title">Avant Optimisation</div>
-                <div class="m7-ba-metrics">
-                    <div><strong>{{ init_occ.count }}</strong> lits déjà occupés</div>
-                    <div><strong>{{ avail_before }}</strong> lits disponibles</div>
-                    <div><strong>{{ nb_patients }}</strong> patients à placer</div>
-                    <div><strong>{{ ((init_occ.count / denom_beds) * 100)|round(1) }}%</strong> occ. initiale</div>
-                </div>
-            </div>
-            <div style="font-size:1.35rem; font-weight:800; color:#0d9488; text-align:center;"><i class="fa-solid fa-arrow-right" aria-hidden="true"></i></div>
-            <div class="m7-ba-card after">
-                <div class="m7-ba-title">Après Optimisation</div>
-                <div class="m7-ba-metrics">
-                    <div><strong style="color:#0d9488;">+{{ new_allocs }}</strong> patients affectés</div>
-                    <div><strong>{{ avail_after }}</strong> lits libres restants</div>
-                    <div><strong>{{ result.solution.liste_attente|length }}</strong> en attente</div>
-                    <div><strong>{{ (((init_occ.count + new_allocs) / denom_beds) * 100)|round(1) }}%</strong> occ. projetée</div>
-                </div>
-            </div>
-        </div>
-    </section>
-
-    <!-- KPI STRIP -->
-    <section class="m7-kpi-strip" style="grid-template-columns: repeat(6, minmax(140px, 1fr));">
+    <!-- KPI SYNTHÈSE -->
+    <section class="m7-kpi-strip" style="grid-template-columns: repeat(5, minmax(140px, 1fr));">
         <div class="m7-kpi-tile tone-emerald">
-            <span class="m7-kpi-label">Patients Admis</span>
-            <div class="m7-kpi-value-row"><strong class="m7-kpi-number" data-anim-num="{{ result.solution.patients_affectes }}">{{ result.solution.patients_affectes }}</strong></div>
-            <span class="m7-kpi-foot">Sur {{ nb_patients }} demandes</span>
+            <span class="m7-kpi-label">Patients Affectés</span>
+            <div class="m7-kpi-value-row"><strong class="m7-kpi-number">{{ result.solution.patients_affectes }}</strong></div>
+            <span class="m7-kpi-foot">Sur {{ nb_patients }} patient(s) ({{ result.solution.kpi.taux_admission_pct|default(0) }} %)</span>
         </div>
         <div class="m7-kpi-tile tone-rose">
-            <span class="m7-kpi-label">Liste d'Attente</span>
-            <div class="m7-kpi-value-row"><strong class="m7-kpi-number" data-anim-num="{{ result.solution.liste_attente|length }}">{{ result.solution.liste_attente|length }}</strong></div>
-            <span class="m7-kpi-foot">Motifs vérifiés</span>
+            <span class="m7-kpi-label">En Attente</span>
+            <div class="m7-kpi-value-row"><strong class="m7-kpi-number">{{ result.solution.liste_attente|length }}</strong></div>
+            <span class="m7-kpi-foot">Non placés sur la période</span>
         </div>
         <div class="m7-kpi-tile tone-blue">
             <span class="m7-kpi-label">Attente Moyenne</span>
             <div class="m7-kpi-value-row"><strong class="m7-kpi-number">{{ "%.2f"|format(result.solution.kpi.attente_moyenne_jours|default(0)) }} j</strong></div>
-            <span class="m7-kpi-foot">Délai pré-admission</span>
+            <span class="m7-kpi-foot">Max : {{ result.solution.kpi.attente_max_jours|default(0) }} j</span>
         </div>
         <div class="m7-kpi-tile tone-amber">
-            <span class="m7-kpi-label">Attente Maximale</span>
-            <div class="m7-kpi-value-row"><strong class="m7-kpi-number">{{ result.solution.kpi.attente_max_jours|default(0) }} j</strong></div>
-            <span class="m7-kpi-foot">Borne supérieure</span>
+            <span class="m7-kpi-label">Durée Planifiée</span>
+            <div class="m7-kpi-value-row"><strong class="m7-kpi-number">{{ horizon }} j</strong></div>
+            <span class="m7-kpi-foot">{{ nb_lits }} lit(s) au calendrier</span>
         </div>
         <div class="m7-kpi-tile tone-teal">
             <span class="m7-kpi-label">Coût Optimal</span>
             <div class="m7-kpi-value-row"><strong class="m7-kpi-number">{{ "%.2f"|format(result.objectif or 0) }}</strong></div>
-            <span class="m7-kpi-foot">Score d'affectation</span>
-        </div>
-        <div class="m7-kpi-tile tone-slate">
-            <span class="m7-kpi-label">Temps Solveur</span>
-            <div class="m7-kpi-value-row"><strong class="m7-kpi-number">{{ "%.4f"|format(result.temps) }} s</strong></div>
-            <span class="m7-kpi-foot">Gurobi LexMin</span>
+            <span class="m7-kpi-foot">Statut : {{ result.statut }}</span>
         </div>
     </section>
 
-    <!-- WHAT-IF LIVE CRISIS SIMULATION BAR -->
-    <section class="m7-whatif-bar" aria-label="Simulation de crise What-If">
-        <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:.5rem;">
+    <!-- CALENDRIER DE PLANIFICATION (VUE PRINCIPALE) -->
+    {% if result.solution.planning_lits %}
+    <section class="m7-panel" id="planning-calendar-section">
+        <div class="m7-cal-toolbar">
             <div>
-                <strong style="font-size:.95rem; color:#0f172a;"><i class="fa-solid fa-flask" aria-hidden="true"></i> Simulation de Résilience en Direct (What-If)</strong>
-                <span style="font-size:.82rem; color:#475569; margin-left:.45rem;">Injectez une perturbation opérationnelle et mesurez la réallocation optimale.</span>
+                <h2>Calendrier de Planification des Lits</h2>
+                <p style="margin:0;">Vue chronologique par lit, chambre et service sur {{ horizon }} jour(s).</p>
             </div>
-        </div>
-        <div class="m7-whatif-actions">
-            <form method="post" action="{{ url_for('m7.simuler_crise_what_if') }}" class="m7-whatif-form">
-                <input type="hidden" name="scenario_state_json" value="{{ scenario_state_json }}">
-                <input type="hidden" name="crisis_type" value="urgence_vitale">
-                <select name="crisis_service">
-                    {% for srv in available_services|default(['cardiologie']) %}
-                    <option value="{{ srv }}">{{ srv|capitalize }}</option>
+            <div class="m7-cal-filters">
+                <select id="cal-service-filter" aria-label="Filtrer par service">
+                    <option value="">Tous les services ({{ available_services|length }})</option>
+                    {% for srv in available_services %}
+                    <option value="{{ srv|lower }}">{{ srv|capitalize }}</option>
                     {% endfor %}
                 </select>
-                <button type="submit" class="m7-btn m7-btn-urgent" style="padding:.35rem .7rem; font-size:.8rem;"><i class="fa-solid fa-triangle-exclamation" aria-hidden="true"></i> + Urgence vitale (J1)</button>
-            </form>
-
-            {% if available_bed_ids %}
-            <form method="post" action="{{ url_for('m7.simuler_crise_what_if') }}" class="m7-whatif-form">
-                <input type="hidden" name="scenario_state_json" value="{{ scenario_state_json }}">
-                <input type="hidden" name="crisis_type" value="panne_lit">
-                <select name="crisis_bed_id">
-                    {% for bid in available_bed_ids %}
-                    <option value="{{ bid }}">Lit {{ bid }}</option>
-                    {% endfor %}
-                </select>
-                <button type="submit" class="m7-btn m7-btn-outline" style="padding:.35rem .7rem; font-size:.8rem;"><i class="fa-solid fa-screwdriver-wrench" aria-hidden="true"></i> Simuler panne de lit</button>
-            </form>
-            {% endif %}
-
-            <form method="post" action="{{ url_for('m7.simuler_crise_what_if') }}" class="m7-whatif-form">
-                <input type="hidden" name="scenario_state_json" value="{{ scenario_state_json }}">
-                <input type="hidden" name="crisis_type" value="penurie_soins">
-                <button type="submit" class="m7-btn m7-btn-outline" style="padding:.35rem .7rem; font-size:.8rem;"><i class="fa-solid fa-user-doctor" aria-hidden="true"></i> Pénurie personnel M6 (-40%)</button>
-            </form>
-        </div>
-
-        {% if what_if_report %}
-        <div class="m7-whatif-diff" role="status">
-            <strong style="color:#0f172a;">Impact mesuré : {{ what_if_report.libelle }}</strong>
-            <div class="m7-diff-grid">
-                <div class="m7-diff-item"><span style="color:#64748b; display:block; font-size:.74rem;">Patients admis</span><strong>{{ what_if_report.admis_avant }} → {{ what_if_report.admis_apres }}</strong></div>
-                <div class="m7-diff-item"><span style="color:#64748b; display:block; font-size:.74rem;">Liste d'attente</span><strong>{{ what_if_report.attente_avant }} → {{ what_if_report.attente_apres }}</strong></div>
-                <div class="m7-diff-item"><span style="color:#64748b; display:block; font-size:.74rem;">Attente moyenne</span><strong>{{ "%.2f"|format(what_if_report.attente_moy_avant) }} j → {{ "%.2f"|format(what_if_report.attente_moy_apres) }} j</strong></div>
-                <div class="m7-diff-item"><span style="color:#64748b; display:block; font-size:.74rem;">Coût d'affectation</span><strong>{{ "%.2f"|format(what_if_report.cout_avant) }} → {{ "%.2f"|format(what_if_report.cout_apres) }}</strong></div>
+                <input type="search" id="cal-search-input" placeholder="Rechercher lit, chambre, patient…" aria-label="Rechercher dans le calendrier">
             </div>
         </div>
-        {% endif %}
-    </section>
 
-    <!-- INTERACTIVE ALLOCATION MAP BY DAY (HIGHLIGHTS NEW ASSIGNMENTS VS EXISTING) -->
-    {% if result.solution.planning_lits %}
-    <section class="m7-panel">
-        <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:.5rem;">
-            <div>
-                <h2>Plan Architectural des Allocations par Service & Chambre</h2>
-                <p>Les lits nouvellement attribués par Gurobi apparaissent en surbrillance ambrée/émeraude, distincts des occupations préexistantes.</p>
-            </div>
-        </div>
-        <div class="m7-day-tabs" id="floor-day-tabs">
-            {% for d in range(1, horizon + 1) %}
-            <button type="button" class="m7-day-tab {% if d == 1 %}active{% endif %}" data-floor-day="{{ d }}">
-                Jour {{ d }}
-            </button>
-            {% endfor %}
-        </div>
-        <div id="floor-plan-container" class="m7-alloc-depts-grid"></div>
-    </section>
-    {% endif %}
-
-    <!-- PLOTLY INTERACTIVE CHARTS -->
-    {% if charts and (charts.occupation_html or charts.repartition_html or charts.benchmark_html) %}
-    <section class="m7-panel">
-        <h2>Analyses Graphiques Interactives (Plotly)</h2>
-        <div class="m7-charts-grid">
-            {% if charts.occupation_html %}<div class="m7-chart-card">{{ charts.occupation_html | safe }}</div>{% endif %}
-            {% if charts.repartition_html %}<div class="m7-chart-card">{{ charts.repartition_html | safe }}</div>{% endif %}
-            {% if charts.benchmark_html %}<div class="m7-chart-card">{{ charts.benchmark_html | safe }}</div>{% endif %}
-        </div>
-    </section>
-    {% endif %}
-
-    <!-- GANTT TIMELINE -->
-    {% if result.solution.planning_lits %}
-    <section class="m7-panel">
-        <h2>Calendrier Chronologique des Lits (Jour 1 à Jour {{ horizon }})</h2>
         <div class="m7-legend">
-            <span class="m7-legend-item"><span class="m7-legend-swatch cell-occupied"></span> Nouvelle affectation</span>
-            <span class="m7-legend-item"><span class="m7-legend-swatch cell-isolated"></span> Affectation en isolement</span>
-            <span class="m7-legend-item"><span class="m7-legend-swatch cell-initial_occupied"></span> Occupation existante</span>
-            <span class="m7-legend-item"><span class="m7-legend-swatch cell-blocked_iso"></span> Condamné (Isolement chambre)</span>
-            <span class="m7-legend-item"><span class="m7-legend-swatch cell-cleaning"></span> Nettoyage post-séjour</span>
-            <span class="m7-legend-item"><span class="m7-legend-swatch cell-free"></span> Disponible</span>
+            <span class="m7-legend-item"><span class="m7-legend-swatch cell-occupied"></span> Patient affecté</span>
+            <span class="m7-legend-item"><span class="m7-legend-swatch cell-isolated"></span> Isolement</span>
+            <span class="m7-legend-item"><span class="m7-legend-swatch cell-initial_occupied"></span> Déjà occupé</span>
+            <span class="m7-legend-item"><span class="m7-legend-swatch cell-blocked_iso"></span> Bloqué (Isolement)</span>
+            <span class="m7-legend-item"><span class="m7-legend-swatch cell-cleaning"></span> Nettoyage</span>
+            <span class="m7-legend-item"><span class="m7-legend-swatch cell-free"></span> Libre</span>
             <span class="m7-legend-item"><span class="m7-legend-swatch cell-closed"></span> Fermé / Maintenance</span>
         </div>
+
         <div class="m7-table-wrap">
-            <table class="m7-table m7-gantt-table">
+            <table class="m7-table m7-cal-table" id="planning-calendar-table">
                 <thead>
                     <tr>
                         <th>Lit · Chambre · Service</th>
-                        {% for d in range(1, horizon + 1) %}<th>J{{ d }}</th>{% endfor %}
+                        {% if calendar_days %}
+                            {% for d in calendar_days %}
+                            <th class="{% if d.is_weekend %}is-weekend{% endif %}">
+                                <span class="m7-cal-head-day">{{ d.code }}</span>
+                                <span class="m7-cal-head-date">{{ d.weekday }} {{ d.date_short }}</span>
+                            </th>
+                            {% endfor %}
+                        {% else %}
+                            {% for d in range(1, horizon + 1) %}
+                            <th><span class="m7-cal-head-day">J{{ d }}</span></th>
+                            {% endfor %}
+                        {% endif %}
                     </tr>
                 </thead>
                 <tbody>
                     {% for row in result.solution.planning_lits %}
-                    <tr>
+                    <tr data-cal-service="{{ row.service|lower }}" data-cal-text="{{ (row.lit_id ~ ' ' ~ row.chambre ~ ' ' ~ row.service ~ ' ' ~ (row.jours|map(attribute='label')|join(' ')))|lower }}">
                         <td>
                             <strong>{{ row.lit_id }}</strong> <span style="font-size:.76rem; color:#64748b;">(Ch. {{ row.chambre }})</span>
-                            <div style="font-size:.76rem; color:#0f766e; font-weight:650;">
+                            <div style="font-size:.75rem; color:#0f766e; font-weight:650;">
                                 {{ row.service|capitalize }} · Niv. {{ row.niveau_soins|int }}
-                                {% if row.isolement %} · Iso{% endif %}
+                                {% if row.isolement %} · ISO{% endif %}
                             </div>
                         </td>
                         {% for cell in row.jours %}
-                        <td><span class="m7-day-pill cell-{{ cell.etat }}" title="{{ cell.detail }}">{{ cell.label }}</span></td>
+                        {% set day_meta = calendar_days[loop.index0] if calendar_days and loop.index0 < calendar_days|length else None %}
+                        <td class="{% if day_meta and day_meta.is_weekend %}is-weekend{% endif %}">
+                            <span class="m7-day-pill cell-{{ cell.etat }}" title="{{ cell.detail }}">{{ cell.label }}</span>
+                        </td>
                         {% endfor %}
                     </tr>
                     {% endfor %}
@@ -330,9 +368,9 @@
     </section>
     {% endif %}
 
-    <!-- ADMISSIONS TABLE & EXPLAINABLE WAITING LIST -->
+    <!-- RÉCAPITULATIF DES AFFECTATIONS & LISTE D'ATTENTE -->
     <section class="m7-panel">
-        <h2>Détail des Affectations & Liste d'Attente Explicable</h2>
+        <h2>Détail des Affectations & Liste d'Attente</h2>
         {% if result.solution.details_admissions %}
         <div class="m7-table-wrap">
             <table class="m7-table" id="admissions-table">
@@ -352,6 +390,9 @@
                 </thead>
                 <tbody>
                 {% for adm in result.solution.details_admissions %}
+                    {% set arr_day = calendar_days[adm.jour_arrivee - 1] if calendar_days and 1 <= adm.jour_arrivee <= calendar_days|length else None %}
+                    {% set adm_day = calendar_days[adm.jour_admission - 1] if calendar_days and 1 <= adm.jour_admission <= calendar_days|length else None %}
+                    {% set out_day = calendar_days[adm.jour_sortie - 1] if calendar_days and 1 <= adm.jour_sortie <= calendar_days|length else None %}
                     <tr>
                         <td>
                             <strong>{{ adm.patient_id }}</strong>
@@ -364,11 +405,11 @@
                                 Priorité {{ adm.urgence|int }}
                             </span>
                         </td>
-                        <td><strong>{{ adm.lit_id }}</strong> {% if adm.lit_impose %}<span class="m7-badge m7-badge-urg-low">Forcé</span>{% endif %}</td>
+                        <td><strong>{{ adm.lit_id }}</strong></td>
                         <td>Ch. {{ adm.chambre }}</td>
-                        <td>J{{ adm.jour_arrivee }}</td>
-                        <td><strong>J{{ adm.jour_admission }}</strong></td>
-                        <td>J{{ adm.jour_sortie }} ({{ adm.duree_sejour }} j)</td>
+                        <td>J{{ adm.jour_arrivee }}{% if arr_day %} <span style="color:#64748b; font-size:.76rem;">({{ arr_day.date_short }})</span>{% endif %}</td>
+                        <td><strong>J{{ adm.jour_admission }}</strong>{% if adm_day %} <span style="color:#64748b; font-size:.76rem;">({{ adm_day.date_short }})</span>{% endif %}</td>
+                        <td>J{{ adm.jour_sortie }}{% if out_day %} <span style="color:#64748b; font-size:.76rem;">({{ out_day.date_short }})</span>{% endif %} · {{ adm.duree_sejour }} j</td>
                         <td>{{ adm.jours_attente }} j</td>
                         <td>{{ "%.2f"|format(adm.cout) }}</td>
                     </tr>
@@ -377,10 +418,10 @@
             </table>
         </div>
         {% else %}
-        <p class="m7-empty">Aucune nouvelle admission réalisable sur l'horizon sélectionné.</p>
+        <p class="m7-empty">Aucune nouvelle admission réalisable sur la durée sélectionnée.</p>
         {% endif %}
 
-        <h3>Patients en attente & diagnostic</h3>
+        <h3>Patients en attente</h3>
         {% if result.solution.details_attente %}
         <div class="m7-wait-cards">
             {% for w in result.solution.details_attente %}
@@ -398,182 +439,212 @@
             {% endfor %}
         </div>
         {% else %}
-        <p class="m7-empty">Aucun patient en attente : 100 % des patients ont été affectés.</p>
+        <p class="m7-empty">Aucun patient en attente : 100 % des patients ont été planifiés.</p>
         {% endif %}
     </section>
 
-    <!-- OCCUPANCY BY SERVICE/DAY & BENCHMARKS -->
-    <section class="m7-panel">
-        <h2>Occupation par Service / Jour & Interconnexion M8</h2>
-        {% if result.solution.occupation_par_service_jour %}
-        <div class="m7-table-wrap">
-            <table class="m7-table">
-                <thead>
-                    <tr><th>Service / Jour</th><th>Occupés effectifs</th><th>Bloqués (Isolement)</th><th>Libres</th><th>Taux d'occupation</th></tr>
-                </thead>
-                <tbody>
-                {% for key, occupied in result.solution.occupation_par_service_jour.items() %}
-                    {% set pct = (result.solution.taux_occupation[key] * 100)|round|int %}
-                    {% set blocked = result.solution.lits_bloques_isolement_par_service_jour.get(key, 0) %}
-                    <tr>
-                        <td><strong>{{ key.replace('|', ' — Jour ') }}</strong></td>
-                        <td>{{ occupied }}</td>
-                        <td>{{ blocked }}</td>
-                        <td><strong>{{ result.solution.lits_libres_par_service_jour[key] }}</strong></td>
-                        <td>
-                            <div class="m7-progress-wrap">
-                                <div class="m7-progress-bar"><div class="m7-progress-fill {% if pct >= 85 %}high{% elif pct >= 55 %}med{% endif %}" style="width:{{ pct }}%;"></div></div>
-                                <strong>{{ pct }}%</strong>
-                            </div>
-                        </td>
-                    </tr>
-                {% endfor %}
-                </tbody>
-            </table>
+    <!-- GRAPHIQUES ANALYTIQUES (REPLIABLES, MASQUÉS À L'IMPRESSION) -->
+    {% if charts and (charts.occupation_html or charts.repartition_html) %}
+    <details class="m7-panel m7-charts-details m7-no-print">
+        <summary style="cursor:pointer; font-weight:750; color:#0f172a; font-size:.96rem;">
+            <i class="fa-solid fa-chart-column" aria-hidden="true"></i> Graphiques analytiques d'occupation
+        </summary>
+        <div class="m7-charts-grid" style="margin-top:.85rem;">
+            {% if charts.occupation_html %}<div class="m7-chart-card">{{ charts.occupation_html | safe }}</div>{% endif %}
+            {% if charts.repartition_html %}<div class="m7-chart-card">{{ charts.repartition_html | safe }}</div>{% endif %}
         </div>
-        {% if result.solution.journees_hospitalisation_par_service %}
-        <div style="margin-top:.85rem; padding:.75rem 1rem; background:#f0fdfa; border:1px solid #99f6e4; border-radius:8px; font-size:.85rem; color:#0f766e;">
-            <strong>Flux sortant vers M8 (Prévision pharmaceutique) :</strong>
-            {% for srv, tot in result.solution.journees_hospitalisation_par_service.items() %}
-                <span style="margin-left:.6rem;">• <strong>{{ srv|capitalize }}</strong> : {{ tot }} journée(s)-patient</span>
-            {% endfor %}
-        </div>
-        {% endif %}
-        {% endif %}
+    </details>
+    {% endif %}
 
-        <div class="m7-compare-grid" style="margin-top:1rem;">
-            <div class="m7-compare-box">
-                <h3 style="margin-top:0;">{{ result.solution.comparaison_scipy.libelle if result.solution.comparaison_scipy else "Référence Méthode Hongroise" }}</h3>
-                {% if result.solution.comparaison_scipy %}
-                <p>SciPy (<code>linear_sum_assignment</code> J1) : <strong>{{ result.solution.comparaison_scipy.affectations|length }}</strong> admis · Coût <strong>{{ "%.2f"|format(result.solution.comparaison_scipy.objectif) }}</strong>.</p>
-                <p style="margin-top:.25rem;">Gurobi PLNE ({{ horizon }} j) : <strong>{{ result.solution.patients_affectes }}</strong> admis · Coût <strong>{{ "%.2f"|format(result.objectif or 0) }}</strong>.</p>
-                {% endif %}
-            </div>
-            <div class="m7-compare-box">
-                <h3 style="margin-top:0;">Impact des fermetures temporaires</h3>
-                {% if result.comparaison_scenario %}
-                <p>Sans fermeture : <strong>{{ result.comparaison_scenario.patients_admis_avant }}</strong> admis ({{ result.comparaison_scenario.attente_avant }} en attente, coût {{ "%.2f"|format(result.comparaison_scenario.cout_avant) }}).</p>
-                <p style="margin-top:.25rem;">Avec fermeture : <strong>{{ result.comparaison_scenario.patients_admis_apres }}</strong> admis ({{ result.comparaison_scenario.attente_apres }} en attente, coût {{ "%.2f"|format(result.comparaison_scenario.cout_apres) }}).</p>
-                {% else %}
-                <p class="m7-hint">Aucune fermeture temporaire appliquée.</p>
-                {% endif %}
-            </div>
-        </div>
-    </section>
 </div>
 {% endblock %}
 
 {% block extra_js %}
-<script src="https://cdnjs.cloudflare.com/ajax/libs/gsap/3.12.5/gsap.min.js"></script>
 <script>
-    const RESULT_DATA = {{ result_json | safe }};
-    const reducedMotion = window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    (function () {
+        const RESULT_DATA = {{ result_json | safe }};
+        const CALENDAR_DAYS = {{ calendar_days_json | safe if calendar_days_json is defined else '[]' }};
+        const DATE_DEBUT = {{ (date_debut_iso or '') | tojson }};
+        const HORIZON = {{ horizon | int }};
 
-    function renderAllocationFloorDay(dayNum) {
-        const container = document.getElementById("floor-plan-container");
-        if (!container) return;
-        const planning = (RESULT_DATA.solution && RESULT_DATA.solution.planning_lits) || [];
-        const deptMap = new Map();
+        // Filtrage interactif du calendrier (Service + Recherche)
+        const srvFilter = document.getElementById("cal-service-filter");
+        const searchInput = document.getElementById("cal-search-input");
+        function applyCalendarFilters() {
+            const srv = (srvFilter?.value || "").trim().toLowerCase();
+            const q = (searchInput?.value || "").trim().toLowerCase();
+            document.querySelectorAll("#planning-calendar-table tbody tr").forEach((tr) => {
+                const rowSrv = tr.dataset.calService || "";
+                const rowText = tr.dataset.calText || "";
+                const matchSrv = !srv || rowSrv === srv;
+                const matchQ = !q || rowText.includes(q);
+                tr.hidden = !(matchSrv && matchQ);
+            });
+        }
+        srvFilter?.addEventListener("change", applyCalendarFilters);
+        searchInput?.addEventListener("input", applyCalendarFilters);
 
-        for (const bed of planning) {
-            const srv = bed.service || "service";
-            if (!deptMap.has(srv)) deptMap.set(srv, new Map());
-            const roomsMap = deptMap.get(srv);
-            const rId = bed.chambre || bed.lit_id;
-            if (!roomsMap.has(rId)) roomsMap.set(rId, []);
-            const cell = (bed.jours || []).find((c) => c.jour === dayNum) || { etat: "free", label: "Libre", detail: "" };
-            roomsMap.get(rId).push({ ...bed, cell });
+        // Helper XML escaping for Excel SpreadsheetML
+        function escXml(val) {
+            return String(val ?? "")
+                .replace(/&/g, "&amp;")
+                .replace(/</g, "&lt;")
+                .replace(/>/g, "&gt;")
+                .replace(/"/g, "&quot;")
+                .replace(/'/g, "&apos;");
         }
 
-        container.innerHTML = "";
-        for (const [srv, roomsMap] of deptMap.entries()) {
-            const deptEl = document.createElement("div");
-            deptEl.className = "m7-hospital-department";
-            let roomsHtml = "";
-            for (const [rId, beds] of roomsMap.entries()) {
-                const isoRoom = beds.some((b) => b.isolement);
-                const bedsHtml = beds.map((b) => {
-                    const st = b.cell.etat;
-                    let cls = "status-available";
-                    let newAlloc = "";
-                    if (st === "occupied" || st === "isolated") {
-                        cls = "status-reserved";
-                        newAlloc = "is-new-allocation";
-                    } else if (st === "initial_occupied") {
-                        cls = "status-occupied";
-                    } else if (st === "closed" || st === "cleaning") {
-                        cls = "status-unavailable";
-                    } else if (st === "blocked_iso") {
-                        cls = "status-blocked-iso";
-                    }
-                    return `
-                        <div class="m7-hospital-bed ${cls} ${newAlloc}" title="${b.cell.detail}">
-                            <span class="m7-bed-id-text">${b.lit_id}</span>
-                            <span class="m7-bed-tag">${b.cell.label}</span>
-                        </div>
-                    `;
-                }).join("");
-                roomsHtml += `
-                    <div class="m7-hospital-room ${isoRoom ? 'room-isolation' : ''}">
-                        <div class="m7-room-top"><span>Ch. ${rId}</span>${isoRoom ? '<span class="m7-room-iso-icon">ISO</span>' : ''}</div>
-                        <div class="m7-room-beds">${bedsHtml}</div>
-                    </div>
-                `;
+        function dayLabelFor(dayNum) {
+            const meta = CALENDAR_DAYS[dayNum - 1];
+            return meta ? `${meta.code} (${meta.date_short})` : `J${dayNum}`;
+        }
+
+        // Export Excel (.xls SpreadsheetML multi-feuilles avec couleurs du calendrier)
+        document.getElementById("export-excel-btn")?.addEventListener("click", () => {
+            const sol = RESULT_DATA.solution || {};
+            const planning = sol.planning_lits || [];
+            const admissions = sol.details_admissions || [];
+            const waiting = sol.details_attente || [];
+
+            const styleMap = {
+                occupied: "sOcc",
+                isolated: "sIso",
+                initial_occupied: "sInit",
+                cleaning: "sClean",
+                free: "sFree",
+                closed: "sClosed",
+                blocked_iso: "sBlocked"
+            };
+
+            // Feuille 1 : Calendrier de Planification
+            let calHeaderCells = `<Cell ss:StyleID="sHead"><Data ss:Type="String">Lit</Data></Cell>`
+                + `<Cell ss:StyleID="sHead"><Data ss:Type="String">Chambre</Data></Cell>`
+                + `<Cell ss:StyleID="sHead"><Data ss:Type="String">Service</Data></Cell>`
+                + `<Cell ss:StyleID="sHead"><Data ss:Type="String">Soins / ISO</Data></Cell>`;
+            for (let d = 1; d <= HORIZON; d++) {
+                const meta = CALENDAR_DAYS[d - 1];
+                const hdr = meta ? `${meta.code} ${meta.weekday} ${meta.date_short}` : `J${d}`;
+                calHeaderCells += `<Cell ss:StyleID="sHead"><Data ss:Type="String">${escXml(hdr)}</Data></Cell>`;
             }
-            deptEl.innerHTML = `
-                <div class="m7-dept-header">
-                    <div class="m7-dept-name">${srv.charAt(0).toUpperCase() + srv.slice(1)}</div>
-                    <span class="m7-dept-occ-badge">Jour ${dayNum}</span>
-                </div>
-                <div class="m7-dept-rooms">${roomsHtml}</div>
-            `;
-            container.appendChild(deptEl);
-        }
 
-        if (!reducedMotion && typeof window.gsap !== "undefined") {
-            window.gsap.fromTo(
-                "#floor-plan-container .m7-hospital-bed.is-new-allocation",
-                { scale: 0.9 },
-                { scale: 1, duration: 0.4, stagger: 0.05, ease: "back.out(2)" }
-            );
-        }
-    }
+            let calRows = `<Row ss:Height="24">${calHeaderCells}</Row>`;
+            for (const row of planning) {
+                const info = `Niv. ${row.niveau_soins ?? 1}${row.isolement ? " · ISO" : ""}`;
+                let cells = `<Cell ss:StyleID="sBed"><Data ss:Type="String">${escXml(row.lit_id)}</Data></Cell>`
+                    + `<Cell ss:StyleID="sMeta"><Data ss:Type="String">${escXml(row.chambre)}</Data></Cell>`
+                    + `<Cell ss:StyleID="sMeta"><Data ss:Type="String">${escXml(row.service)}</Data></Cell>`
+                    + `<Cell ss:StyleID="sMeta"><Data ss:Type="String">${escXml(info)}</Data></Cell>`;
+                for (const cell of (row.jours || [])) {
+                    const stId = styleMap[cell.etat] || "sMeta";
+                    cells += `<Cell ss:StyleID="${stId}"><Data ss:Type="String">${escXml(cell.label)}</Data></Cell>`;
+                }
+                calRows += `<Row ss:Height="20">${cells}</Row>`;
+            }
 
-    document.querySelectorAll("[data-floor-day]").forEach((btn) => {
-        btn.addEventListener("click", () => {
-            document.querySelectorAll("[data-floor-day]").forEach((b) => b.classList.remove("active"));
-            btn.classList.add("active");
-            renderAllocationFloorDay(Number(btn.dataset.floorDay));
+            // Feuille 2 : Affectations
+            const admHeaders = ["ID Patient", "Nom", "Service", "Urgence", "Isolement", "Lit", "Chambre", "Arrivée", "Admission", "Sortie", "Durée (j)", "Attente (j)", "Coût"];
+            let admRows = `<Row ss:Height="22">${admHeaders.map((h) => `<Cell ss:StyleID="sHead"><Data ss:Type="String">${escXml(h)}</Data></Cell>`).join("")}</Row>`;
+            for (const a of admissions) {
+                admRows += `<Row>`
+                    + `<Cell ss:StyleID="sBed"><Data ss:Type="String">${escXml(a.patient_id)}</Data></Cell>`
+                    + `<Cell ss:StyleID="sMeta"><Data ss:Type="String">${escXml(a.nom || a.patient_id)}</Data></Cell>`
+                    + `<Cell ss:StyleID="sMeta"><Data ss:Type="String">${escXml(a.service)}</Data></Cell>`
+                    + `<Cell ss:StyleID="sNum"><Data ss:Type="Number">${Number(a.urgence || 0)}</Data></Cell>`
+                    + `<Cell ss:StyleID="sMeta"><Data ss:Type="String">${a.isolement ? "Oui" : "Non"}</Data></Cell>`
+                    + `<Cell ss:StyleID="sBed"><Data ss:Type="String">${escXml(a.lit_id)}</Data></Cell>`
+                    + `<Cell ss:StyleID="sMeta"><Data ss:Type="String">${escXml(a.chambre)}</Data></Cell>`
+                    + `<Cell ss:StyleID="sMeta"><Data ss:Type="String">${escXml(dayLabelFor(a.jour_arrivee))}</Data></Cell>`
+                    + `<Cell ss:StyleID="sMeta"><Data ss:Type="String">${escXml(dayLabelFor(a.jour_admission))}</Data></Cell>`
+                    + `<Cell ss:StyleID="sMeta"><Data ss:Type="String">${escXml(dayLabelFor(a.jour_sortie))}</Data></Cell>`
+                    + `<Cell ss:StyleID="sNum"><Data ss:Type="Number">${Number(a.duree_sejour || 0)}</Data></Cell>`
+                    + `<Cell ss:StyleID="sNum"><Data ss:Type="Number">${Number(a.jours_attente || 0)}</Data></Cell>`
+                    + `<Cell ss:StyleID="sNum"><Data ss:Type="Number">${Number(a.cout || 0)}</Data></Cell>`
+                    + `</Row>`;
+            }
+
+            // Feuille 3 : Liste d'attente
+            const waitHeaders = ["ID Patient", "Service", "Urgence", "Arrivée", "Motif du non-placement"];
+            let waitRows = `<Row ss:Height="22">${waitHeaders.map((h) => `<Cell ss:StyleID="sHead"><Data ss:Type="String">${escXml(h)}</Data></Cell>`).join("")}</Row>`;
+            for (const w of waiting) {
+                waitRows += `<Row>`
+                    + `<Cell ss:StyleID="sBed"><Data ss:Type="String">${escXml(w.patient_id)}</Data></Cell>`
+                    + `<Cell ss:StyleID="sMeta"><Data ss:Type="String">${escXml(w.service)}</Data></Cell>`
+                    + `<Cell ss:StyleID="sNum"><Data ss:Type="Number">${Number(w.urgence || 0)}</Data></Cell>`
+                    + `<Cell ss:StyleID="sMeta"><Data ss:Type="String">${escXml(dayLabelFor(w.jour_arrivee))}</Data></Cell>`
+                    + `<Cell ss:StyleID="sMeta"><Data ss:Type="String">${escXml(w.raison || "")}</Data></Cell>`
+                    + `</Row>`;
+            }
+
+            const workbookXml = `<?xml version="1.0" encoding="UTF-8"?>
+<?mso-application progid="Excel.Sheet"?>
+<Workbook xmlns="urn:schemas-microsoft-com:office:spreadsheet"
+ xmlns:o="urn:schemas-microsoft-com:office:office"
+ xmlns:x="urn:schemas-microsoft-com:office:excel"
+ xmlns:ss="urn:schemas-microsoft-com:office:spreadsheet">
+ <Styles>
+  <Style ss:ID="Default" ss:Name="Normal"><Font ss:FontName="Calibri" ss:Size="10"/></Style>
+  <Style ss:ID="sHead"><Font ss:Bold="1" ss:Color="#FFFFFF"/><Interior ss:Color="#0F172A" ss:Pattern="Solid"/><Alignment ss:Horizontal="Center" ss:Vertical="Center"/></Style>
+  <Style ss:ID="sBed"><Font ss:Bold="1" ss:Color="#0F172A"/><Interior ss:Color="#F8FAFC" ss:Pattern="Solid"/><Alignment ss:Vertical="Center"/></Style>
+  <Style ss:ID="sMeta"><Alignment ss:Vertical="Center"/></Style>
+  <Style ss:ID="sNum"><Alignment ss:Horizontal="Center" ss:Vertical="Center"/></Style>
+  <Style ss:ID="sOcc"><Font ss:Bold="1" ss:Color="#1E40AF"/><Interior ss:Color="#DBEAFE" ss:Pattern="Solid"/><Alignment ss:Horizontal="Center" ss:Vertical="Center"/></Style>
+  <Style ss:ID="sIso"><Font ss:Bold="1" ss:Color="#86198F"/><Interior ss:Color="#FAE8FF" ss:Pattern="Solid"/><Alignment ss:Horizontal="Center" ss:Vertical="Center"/></Style>
+  <Style ss:ID="sInit"><Font ss:Bold="1" ss:Color="#3730A3"/><Interior ss:Color="#E0E7FF" ss:Pattern="Solid"/><Alignment ss:Horizontal="Center" ss:Vertical="Center"/></Style>
+  <Style ss:ID="sClean"><Font ss:Italic="1" ss:Color="#854D0E"/><Interior ss:Color="#FEF9C3" ss:Pattern="Solid"/><Alignment ss:Horizontal="Center" ss:Vertical="Center"/></Style>
+  <Style ss:ID="sFree"><Font ss:Color="#065F46"/><Interior ss:Color="#ECFDF5" ss:Pattern="Solid"/><Alignment ss:Horizontal="Center" ss:Vertical="Center"/></Style>
+  <Style ss:ID="sClosed"><Font ss:Color="#64748B"/><Interior ss:Color="#F1F5F9" ss:Pattern="Solid"/><Alignment ss:Horizontal="Center" ss:Vertical="Center"/></Style>
+  <Style ss:ID="sBlocked"><Font ss:Color="#9F1239"/><Interior ss:Color="#FFE4E6" ss:Pattern="Solid"/><Alignment ss:Horizontal="Center" ss:Vertical="Center"/></Style>
+ </Styles>
+ <Worksheet ss:Name="Calendrier">
+  <Table>
+   <Column ss:Width="85"/><Column ss:Width="80"/><Column ss:Width="105"/><Column ss:Width="85"/>
+   ${Array.from({ length: HORIZON }, () => `<Column ss:Width="95"/>`).join("")}
+   ${calRows}
+  </Table>
+  <WorksheetOptions xmlns="urn:schemas-microsoft-com:office:excel">
+   <PageSetup><Layout x:Orientation="Landscape"/></PageSetup>
+  </WorksheetOptions>
+ </Worksheet>
+ <Worksheet ss:Name="Affectations">
+  <Table>
+   ${admRows}
+  </Table>
+ </Worksheet>
+ <Worksheet ss:Name="Liste_Attente">
+  <Table>
+   ${waitRows}
+  </Table>
+ </Worksheet>
+</Workbook>`;
+
+            const blob = new Blob(["\uFEFF" + workbookXml], { type: "application/vnd.ms-excel;charset=utf-8;" });
+            const url = URL.createObjectURL(blob);
+            const a = document.createElement("a");
+            a.href = url;
+            a.download = `calendrier_planification_${DATE_DEBUT || "export"}.xls`;
+            a.click();
+            URL.revokeObjectURL(url);
         });
-    });
-    renderAllocationFloorDay(1);
 
-    document.getElementById("export-csv-btn")?.addEventListener("click", () => {
-        const rows = [["Type", "Patient", "Service", "Urgence", "Lit", "Chambre", "Hopital", "Jour_Arrivee", "Jour_Admission", "Jour_Sortie", "Jours_Attente", "Cout_ou_Motif"]];
-        const sol = RESULT_DATA.solution || {};
-        for (const adm of (sol.details_admissions || [])) {
-            rows.push(["ADMIS", adm.patient_id, adm.service, adm.urgence, adm.lit_id, adm.chambre, adm.hopital, adm.jour_arrivee, adm.jour_admission, adm.jour_sortie, adm.jours_attente, adm.cout]);
-        }
-        for (const w of (sol.details_attente || [])) {
-            rows.push(["EN_ATTENTE", w.patient_id, w.service, w.urgence, "", "", "", w.jour_arrivee, "", "", "", `"${(w.raison || "").replace(/"/g, '""')}"`]);
-        }
-        const blob = new Blob(["\uFEFF" + rows.map((r) => r.join(";")).join("\n")], { type: "text/csv;charset=utf-8;" });
-        const url = URL.createObjectURL(blob);
-        const a = document.createElement("a");
-        a.href = url;
-        a.download = "resultats_affectation_lits_m7.csv";
-        a.click();
-        URL.revokeObjectURL(url);
-    });
-
-    document.getElementById("export-json-btn")?.addEventListener("click", () => {
-        const blob = new Blob([JSON.stringify(RESULT_DATA, null, 2)], { type: "application/json;charset=utf-8;" });
-        const url = URL.createObjectURL(blob);
-        const a = document.createElement("a");
-        a.href = url;
-        a.download = "sortie_m7_vers_m8.json";
-        a.click();
-        URL.revokeObjectURL(url);
-    });
+        // Export JSON structuré du calendrier
+        document.getElementById("export-json-btn")?.addEventListener("click", () => {
+            const payload = {
+                date_debut: DATE_DEBUT,
+                horizon_jours: HORIZON,
+                jours: CALENDAR_DAYS,
+                calendrier_lits: (RESULT_DATA.solution && RESULT_DATA.solution.planning_lits) || [],
+                affectations: (RESULT_DATA.solution && RESULT_DATA.solution.details_admissions) || [],
+                liste_attente: (RESULT_DATA.solution && RESULT_DATA.solution.details_attente) || [],
+                resultat_complet: RESULT_DATA
+            };
+            const blob = new Blob([JSON.stringify(payload, null, 2)], { type: "application/json;charset=utf-8;" });
+            const url = URL.createObjectURL(blob);
+            const a = document.createElement("a");
+            a.href = url;
+            a.download = `calendrier_planification_${DATE_DEBUT || "export"}.json`;
+            a.click();
+            URL.revokeObjectURL(url);
+        });
+    })();
 </script>
 {% endblock %}
