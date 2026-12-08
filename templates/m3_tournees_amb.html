@@ -2,21 +2,391 @@
 
 {% block title %}M3 — Tournées d'ambulances{% endblock %}
 
+{% block extra_css %}
+<link rel="stylesheet" href="{{ url_for('static', filename='css/m3_style.css') }}">
+{% endblock %}
+
 {% block content %}
+<div class="m3-page">
 <h1>M3 — Tournées d'ambulances</h1>
+<p class="m3-intro">
+    Chaque ambulance part de sa base, prend en charge un patient, le dépose à l'hôpital choisi par le solveur
+    (lits libres limités), puis repart vers le patient suivant ou rentre à la base. Les urgences sont servies en priorité
+    (délai cible selon la gravité, pénalité pour chaque minute de retard), sous la contrainte de durée maximale par ambulance.
+</p>
 
-<section class="module-zone">
-    <h2>1. Entrées</h2>
-    <p>TODO (Responsable M3) : nombre d'ambulances, durée maximale T, ajout d'une urgence, base de départ.</p>
-</section>
+<form method="post">
+    <section class="module-zone">
+        <h2>1. Entrées</h2>
+        <div class="m3-form-grid">
+            <div class="m3-field">
+                <label for="par_base">Ambulances par base</label>
+                <input type="number" id="par_base" name="par_base" min="1" max="3" value="{{ form.par_base }}">
+            </div>
+            <div class="m3-field">
+                <label for="duree_max">Durée maximale T (min)</label>
+                <input type="number" id="duree_max" name="duree_max" min="60" max="720" step="10" value="{{ form.duree_max }}">
+            </div>
+            <div class="m3-field">
+                <label for="nb_patients">Nombre de patients à transporter</label>
+                <input type="number" id="nb_patients" name="nb_patients" min="1" max="40" value="{{ form.nb_patients }}">
+                <button type="button" id="m3-toggle-patients" class="m3-btn secondaire m3-edit-patients-btn"
+                        aria-expanded="{{ 'true' if patient_editeur_ouvert else 'false' }}" aria-controls="m3-patient-editor">
+                    {% if patient_editeur_ouvert %}Masquer la personnalisation{% else %}Personnaliser les urgences{% endif %}
+                </button>
+            </div>
+            <div class="m3-field">
+                <label>Bases d'ambulances utilisées</label>
+                <div class="m3-bases">
+                    {% for b in bases %}
+                    <label class="m3-check">
+                        <input type="checkbox" name="bases_ids" value="{{ b }}"
+                               {% if not form.bases_ids or b|string in form.bases_ids %}checked{% endif %}> Base {{ b }}
+                    </label>
+                    {% endfor %}
+                </div>
+                <small>Bases issues de M2 ; chaque ambulance part de sa base et y revient.</small>
+            </div>
+            <div class="m3-field">
+                <label for="taux_lits_libres">Lits libres par hôpital (%)</label>
+                <input type="number" id="taux_lits_libres" name="taux_lits_libres" min="1" max="100" value="{{ form.taux_lits_libres }}">
+                <small>Part des lits de chaque hôpital disponible pour ces patients.</small>
+            </div>
+            <div class="m3-field">
+                <label for="temps_hopital">Temps de dépose à l'hôpital (min)</label>
+                <input type="number" id="temps_hopital" name="temps_hopital" min="0" max="60" value="{{ form.temps_hopital }}">
+            </div>
+            <div class="m3-field">
+                <label for="vitesse_kmh">Vitesse moyenne (km/h)</label>
+                <input type="number" id="vitesse_kmh" name="vitesse_kmh" min="20" max="120" value="{{ form.vitesse_kmh }}">
+            </div>
+            <div class="m3-field">
+                <label for="limite_temps">Temps de calcul max (s)</label>
+                <input type="number" id="limite_temps" name="limite_temps" min="1" max="30" value="{{ form.limite_temps }}">
+            </div>
+            {% for cle, lib, defaut in [('cible_critique','Délai cible critique (min)',30),('cible_urgent','Délai cible urgent (min)',60),('cible_normal','Délai cible normal (min)',120),('penalite_critique','Pénalité retard critique/min',50),('penalite_urgent','Pénalité retard urgent/min',10),('penalite_normal','Pénalité retard normal/min',2)] %}
+            <div class="m3-field"><label for="{{ cle }}">{{ lib }}</label><input type="number" id="{{ cle }}" name="{{ cle }}" min="1" value="{{ form.get(cle, defaut) }}"></div>
+            {% endfor %}
+        </div>
+        <input type="hidden" id="patient_editeur_ouvert" name="patient_editeur_ouvert" value="{{ '1' if patient_editeur_ouvert else '0' }}">
+        <div id="m3-patient-editor" class="m3-patient-editor" {% if not patient_editeur_ouvert %}hidden{% endif %}>
+            <h3>Personnaliser la gravité des patients</h3>
+            <p class="m3-hint">« Auto » conserve la gravité générée. Les choix personnalisés s’appliquent à cette résolution seulement.</p>
+            <div class="m3-patient-editor-table">
+                <table class="m3-table">
+                    <thead><tr><th>Patient</th><th>Commune</th><th>Gravité</th></tr></thead>
+                    <tbody>
+                    {% for p in patients_editeur %}
+                    <tr data-patient-index="{{ p.index }}">
+                        <td>#{{ p.id }}</td><td>{{ p.commune }}</td>
+                        <td><select name="urgence_patient_{{ p.id }}" aria-label="Gravité du patient {{ p.id }}">
+                            <option value="auto" {% if p.choix == 'auto' %}selected{% endif %}>Auto — {{ p.libelle }}</option>
+                            <option value="1" {% if p.choix == '1' %}selected{% endif %}>Critique</option>
+                            <option value="2" {% if p.choix == '2' %}selected{% endif %}>Urgent</option>
+                            <option value="3" {% if p.choix == '3' %}selected{% endif %}>Normal</option>
+                        </select></td>
+                    </tr>
+                    {% endfor %}
+                    </tbody>
+                </table>
+            </div>
+        </div>
+    </section>
 
-<section class="module-zone">
-    <h2>2. Résolution</h2>
-    <p>TODO (Responsable M3) : bouton Résoudre appelant <code>modules.m3_tournees_amb.solve</code>.</p>
-</section>
+    <section class="module-zone">
+        <h2>2. Résolution</h2>
+        <p>Le solveur (OR-Tools) construit les tournées à partir des paramètres ci-dessus.</p>
+        <button type="submit" name="action" value="resoudre" class="m3-btn">Résoudre</button>
+        <button type="submit" name="action" value="comparer" class="m3-btn secondaire">Comparer OR-Tools / Gurobi</button>
+        <button type="submit" name="action" value="sensibilite" class="m3-btn secondaire">Analyser la sensibilité</button>
+    </section>
+
+    <section class="module-zone">
+        <h2>Urgence en cours de route : re-planification</h2>
+        <p class="m3-hint">Une nouvelle urgence est appelée alors que les ambulances sont déjà en mission : celles qui sont déjà
+            parties vers un patient ne peuvent plus faire demi-tour. Le plan est recalculé pour tout le reste, depuis la position
+            actuelle de chaque ambulance. Les autres paramètres du formulaire s'appliquent.</p>
+        <div class="m3-form-grid">
+            <div class="m3-field">
+                <label for="urg_commune">Commune de la nouvelle urgence</label>
+                <select id="urg_commune" name="urg_commune">
+                    {% for c in communes_liste %}
+                    <option value="{{ c.id }}" {% if form.urg_commune|string == c.id|string %}selected{% endif %}>{{ c.nom }}</option>
+                    {% endfor %}
+                </select>
+            </div>
+            <div class="m3-field">
+                <label for="urg_gravite">Gravité</label>
+                <select id="urg_gravite" name="urg_gravite">
+                    <option value="1" {% if form.urg_gravite == 1 %}selected{% endif %}>Critique (délai cible 30 min)</option>
+                    <option value="2" {% if form.urg_gravite == 2 %}selected{% endif %}>Urgent (60 min)</option>
+                    <option value="3" {% if form.urg_gravite == 3 %}selected{% endif %}>Normal (120 min)</option>
+                </select>
+            </div>
+            <div class="m3-field">
+                <label for="urg_heure">Heure de l'appel (min après le début)</label>
+                <input type="number" id="urg_heure" name="urg_heure" min="1" max="400" value="{{ form.urg_heure }}">
+            </div>
+        </div>
+        <button type="submit" name="action" value="urgence" class="m3-btn secondaire" style="margin-left:0;">Simuler la nouvelle urgence</button>
+    </section>
+</form>
 
 <section class="module-zone">
     <h2>3. Résultats</h2>
-    <p>TODO (Responsable M3) : routes sur carte, temps total, temps par ambulance, temps de calcul.</p>
+
+    {% if erreur %}
+        <div class="m3-alert">{{ erreur }}</div>
+    {% elif not resultat %}
+        <p class="m3-hint">Réglez les paramètres puis cliquez sur « Résoudre » pour afficher les tournées détaillées.</p>
+    {% else %}
+        {% if urgence %}
+        <div class="m3-urgence">
+            <h3>Nouvelle urgence : patient n° {{ urgence.id }} ({{ urgence.commune }}, gravité {{ urgence.gravite|lower }}), appelée à {{ urgence.appel }} min</h3>
+            {% if urgence.info %}
+                <p>Prise en charge par l'<b>ambulance {{ urgence.info.ambulance }}</b> (base {{ urgence.info.base_id }}), arrivée chez le patient à
+                    <b>{{ urgence.info.arrivee_min }} min</b> : <b>{{ urgence.info.attente_min }} min d'attente</b> après l'appel
+                    (délai cible {{ urgence.info.cible }} min) —
+                    {% if urgence.info.dans_cible %}<span class="m3-mieux">délai respecté</span>{% else %}<span class="m3-moins">délai dépassé</span>{% endif %}.
+                    Transport vers l'hôpital {{ urgence.info.hopital_id }} (arrivée à {{ urgence.info.arrivee_hopital_min }} min).</p>
+            {% else %}
+                <p><span class="m3-moins">La nouvelle urgence n'a pas pu être servie</span> (durée maximale, ambulances ou lits insuffisants).</p>
+            {% endif %}
+            <p>{{ urgence.nb_figes }} mission(s) déjà engagée(s) à l'appel sont conservées. Coût du plan : {{ urgence.cout_avant }} avant l'appel
+                → {{ urgence.cout_apres }} après (nouvelle urgence incluse).</p>
+
+            <h4>État des ambulances à l'instant de l'appel</h4>
+            <table class="m3-table">
+                <thead><tr><th>Ambulance</th><th>Base</th><th>Position (km)</th><th>Missions engagées</th><th>Disponibilité</th></tr></thead>
+                <tbody>
+                {% for e in urgence.etats %}
+                    <tr><td>Ambulance {{ e.ambulance }}</td><td>{{ e.base_id }}</td><td>({{ e.x }} ; {{ e.y }})</td>
+                        <td>{{ e.engagees }}</td><td>{{ e.statut }} {{ e.libre }} min</td></tr>
+                {% endfor %}
+                </tbody>
+            </table>
+
+            <h4>Impact sur les autres patients</h4>
+            {% if urgence.changements %}
+            <table class="m3-table">
+                <thead><tr><th>Patient</th><th>Ambulance</th><th>Arrivée avant</th><th>Arrivée après</th><th>Écart</th></tr></thead>
+                <tbody>
+                {% for c in urgence.changements %}
+                    <tr><td>#{{ c.patient_id }}</td>
+                        <td>{% if c.ambulance_avant is none %}non servi avant → {{ c.ambulance_apres }}{% elif c.ambulance_avant != c.ambulance_apres %}{{ c.ambulance_avant }} → {{ c.ambulance_apres }}{% else %}{{ c.ambulance_apres }}{% endif %}</td>
+                        <td>{% if c.arrivee_avant is none %}—{% else %}{{ c.arrivee_avant }} min{% endif %}</td>
+                        <td>{{ c.arrivee_apres }} min</td>
+                        <td>{% if c.delta is none %}—{% else %}<b class="{% if c.delta > 0 %}m3-moins{% elif c.delta < 0 %}m3-mieux{% endif %}">{{ '%+d'|format(c.delta) }} min</b>{% endif %}</td></tr>
+                {% endfor %}
+                </tbody>
+            </table>
+            {% else %}
+                <p class="m3-hint">Aucun autre patient n'est retardé ou réaffecté.</p>
+            {% endif %}
+            {% if urgence.non_servis %}
+                <p><span class="m3-moins">Patients non servis après re-planification :</span> {{ urgence.non_servis | join(", ") }}.
+                   Les moins graves sont sacrifiés en premier.</p>
+            {% endif %}
+        </div>
+        <p class="m3-hint">Les indicateurs, la carte et le planning ci-dessous montrent le plan après re-planification.</p>
+        {% endif %}
+
+        <div class="m3-kpis">
+            <div class="m3-kpi"><span>Statut</span><b>{{ kpis.statut }}</b></div>
+            <div class="m3-kpi"><span>Temps total des tournées</span><b>{{ kpis.temps_total }} min</b></div>
+            <div class="m3-kpi"><span>Patients servis</span><b>{{ kpis.servis }} / {{ kpis.total }}</b></div>
+            <div class="m3-kpi"><span>Ambulances utilisées</span><b>{{ kpis.ambulances_utilisees }} / {{ kpis.ambulances_total }}</b></div>
+            <div class="m3-kpi alerte"><span>Attente moyenne des cas critiques</span>
+                <b>{% if kpis.attente_critique is not none %}{{ kpis.attente_critique }} min{% else %}—{% endif %}</b></div>
+            <div class="m3-kpi"><span>Attente maximale</span><b>{{ kpis.attente_max }} min</b></div>
+            <div class="m3-kpi"><span>Délais cibles respectés</span><b>{% if kpis.pct_cibles is not none %}{{ kpis.pct_cibles }} %{% else %}—{% endif %}</b></div>
+            <div class="m3-kpi"><span>Temps de calcul</span><b>{{ kpis.temps_calcul }} s</b></div>
+        </div>
+
+        {% if solution.non_servis %}
+        <div class="m3-warn">
+            Patients non servis (durée maximale, ambulances ou lits libres insuffisants) :
+            {{ solution.non_servis | join(", ") }}. Quand il manque de moyens, ce sont toujours les patients
+            les moins graves qui sont sacrifiés en premier. Augmentez T, le nombre d'ambulances ou les lits libres.
+        </div>
+        {% endif %}
+        {% if solution.ignores %}
+        <div class="m3-warn">Patients ignorés (commune introuvable dans les données) : {{ solution.ignores | join(", ") }}.</div>
+        {% endif %}
+
+        <h3>Respect des délais cibles</h3>
+        <table class="m3-table">
+            <thead><tr><th>Gravité</th><th>Délai cible</th><th>Patients</th><th>Servis</th><th>Dans le délai</th><th>Non servis</th><th>Taux</th></tr></thead>
+            <tbody>
+            {% for c in cibles %}
+                <tr><td>{{ c.gravite }}</td><td>{{ c.cible }} min</td><td>{{ c.total }}</td><td>{{ c.servis }}</td>
+                    <td>{{ c.dans_cible }}</td><td>{{ c.non_servis }}</td><td><b>{{ c.pct }} %</b></td></tr>
+            {% endfor %}
+            </tbody>
+        </table>
+
+        {% if gain %}
+        <h3>Apport de l'optimisation (OR-Tools) face à une règle simple</h3>
+        <p class="m3-hint">Règle simple : on traite les patients par gravité, on envoie l'ambulance qui arrive le plus tôt et on
+            dépose le patient à l'hôpital le plus proche qui a un lit libre. Écart = OR-Tools par rapport à cette règle.</p>
+        <table class="m3-table">
+            <thead><tr><th>Indicateur</th><th>Règle simple</th><th>OR-Tools</th><th>Écart</th></tr></thead>
+            <tbody>
+            {% for l in gain %}
+                <tr><td>{{ l.libelle }}</td><td>{{ l.glouton }}</td><td>{{ l.ortools }}</td><td class="{{ l.classe }}">{{ l.delta }}</td></tr>
+            {% endfor %}
+            </tbody>
+        </table>
+        {% endif %}
+
+        <h3>Carte des tournées</h3>
+        <p class="m3-hint">Panneau « Simulation » en haut à droite de la carte : décochez une ambulance pour la masquer (avec ses trajets et
+            ses patients), puis cliquez sur « Simuler » pour voir les ambulances restantes parcourir leur tournée.</p>
+        <div class="m3-map">{{ carte_html | safe }}</div>
+
+        <h3>Planning par ambulance</h3>
+        {{ gantt_html | safe }}
+
+        <h3>Détail des tournées</h3>
+        <table class="m3-table">
+            <thead>
+                <tr><th>Ambulance</th><th>Base</th><th>Missions (patient → hôpital)</th><th>Patients</th><th>Durée</th><th>Distance</th></tr>
+            </thead>
+            <tbody>
+            {% for r in lignes %}
+                <tr>
+                    <td><span class="m3-dot" style="background: {{ r.couleur }};"></span>Ambulance {{ r.ambulance }}</td>
+                    <td>Base {{ r.base_id }}</td>
+                    <td>{% if r.disponible %}<span class="m3-disponible">Aucune mission attribuée dans le plan retenu ; ambulance gardée disponible en réserve.</span>{% else %}Base →
+                        {% for a in r.arrets %}<span class="{% if a.fige %}m3-fige{% endif %}">#{{ a.patient_id }} ({{ a.arrivee_min }} min) → Hôpital {{ a.hopital_id }} ({{ a.arrivee_hopital_min }} min){% if a.fige %} ✓{% endif %}</span> → {% endfor %}
+                        Base{% endif %}</td>
+                    <td>{{ r.arrets | length }}</td>
+                    <td>{{ r.duree_min }} min</td>
+                    <td>{{ r.distance_km }} km</td>
+                </tr>
+            {% endfor %}
+            </tbody>
+        </table>
+
+        <h3>Hôpitaux : patients reçus et lits libres</h3>
+        <table class="m3-table">
+            <thead><tr><th>Hôpital</th><th>Patients reçus</th><th>Lits libres (capacité)</th><th>Remplissage</th></tr></thead>
+            <tbody>
+            {% for h in solution.hopitaux %}
+                <tr>
+                    <td>{{ h.nom }} (n° {{ h.id }})</td>
+                    <td>{{ h.recus }}</td>
+                    <td>{{ h.capacite }}</td>
+                    <td>{{ (100 * h.recus / h.capacite) | round | int }} %</td>
+                </tr>
+            {% endfor %}
+            </tbody>
+        </table>
+    {% endif %}
 </section>
+<section class="module-zone">
+    <h2>4. Comparaison : heuristique (OR-Tools) et exact (Gurobi)</h2>
+    <p class="m3-intro">
+        La règle simple répond instantanément mais gaspille des trajets ; OR-Tools construit rapidement de bonnes tournées sans
+        preuve d'optimalité ; Gurobi résout le modèle en nombres entiers (PLNE) et prouve l'optimalité, mais son temps de
+        calcul explose avec la taille. Le bouton « Comparer » lance les trois sur vos paramètres
+        (limité à {{ max_patients_exact }} patients à cause de Gurobi).
+    </p>
+
+    {% if comparaison %}
+        {% if comparaison.erreur %}
+            <div class="m3-alert">{{ comparaison.erreur }}</div>
+        {% else %}
+            {% if comparaison.plafonne %}
+            <div class="m3-warn">Comparaison limitée aux {{ comparaison.nb_patients }} premiers patients (Gurobi serait trop lent au-delà).</div>
+            {% endif %}
+            <div class="m3-duo">
+                <div class="m3-carte">
+                    <h4>Règle simple (glouton)</h4>
+                    <p>Statut : <b>{{ comparaison.glouton.statut }}</b></p>
+                    <p>Coût de la solution : <b>{{ comparaison.glouton.cout }}</b></p>
+                    <p>Temps de calcul : <b>{{ comparaison.glouton.temps }} s</b></p>
+                </div>
+                <div class="m3-carte">
+                    <h4>OR-Tools (heuristique)</h4>
+                    <p>Statut : <b>{{ comparaison.heuristique.statut }}</b></p>
+                    <p>Coût de la solution : <b>{{ comparaison.heuristique.cout }}</b></p>
+                    <p>Temps de calcul : <b>{{ comparaison.heuristique.temps }} s</b> (durée de recherche choisie)</p>
+                </div>
+                <div class="m3-carte">
+                    <h4>Gurobi (exact)</h4>
+                    {% if comparaison.exact.erreur %}
+                        <p>{{ comparaison.exact.erreur }}</p>
+                    {% else %}
+                        <p>Statut : <b>{{ comparaison.exact.statut }}</b></p>
+                        <p>Coût de la solution : <b>{{ comparaison.exact.cout }}</b></p>
+                        <p>Temps de calcul : <b>{{ comparaison.exact.temps }} s</b></p>
+                        {% if comparaison.exact.ecart_optimalite is not none %}
+                        <p>Écart d'optimalité : <b>{{ comparaison.exact.ecart_optimalite }} %</b></p>
+                        {% endif %}
+                    {% endif %}
+                </div>
+            </div>
+            {% if comparaison.ecart_glouton_pct is not none %}
+            <p>Écart de coût de la règle simple par rapport à la meilleure solution trouvée :
+                <b>{{ comparaison.ecart_glouton_pct }} %</b></p>
+            {% endif %}
+            {% if comparaison.ecart_pct is not none %}
+            <p>
+                Écart de coût d'OR-Tools par rapport à Gurobi : <b>{{ comparaison.ecart_pct }} %</b>
+                {% if comparaison.ecart_pct == 0 %}— l'heuristique a trouvé la même solution que l'exact.{% endif %}
+            </p>
+            {% endif %}
+        {% endif %}
+    {% endif %}
+
+    {% if benchmark_html %}
+        <h3>Comportement selon la taille de l'instance</h3>
+        {{ benchmark_html | safe }}
+        <p class="m3-hint">Banc d'essai pré-calculé (3 ambulances) : l'axe des temps est logarithmique.</p>
+    {% else %}
+        <p class="m3-hint">Pour afficher les courbes de comparaison, lancez <code>python -m modules.m3_benchmark</code>.</p>
+    {% endif %}
+    {% if sensibilite_html %}<details open><summary><b>Analyse de sensibilité</b></summary><p class="m3-hint">Le coût et l'attente critique sont recalculés en faisant varier un seul paramètre à la fois, sur les mêmes patients. L'heure d'appel est modifiée pour le premier cas critique.</p>{{ sensibilite_html | safe }}</details>{% endif %}
+</section>
+</div>
+<div id="m3-chargement" role="status" aria-live="polite"><span></span>Calcul en cours, veuillez patienter…</div>
+<script>
+document.querySelectorAll('form').forEach(function(form){form.addEventListener('submit',function(){document.getElementById('m3-chargement').classList.add('actif');});});
+var ouvrirResultats={{ 'true' if resultat or erreur or urgence else 'false' }};
+var ouvrirAnalyse={{ 'true' if sensibilite_html or comparaison else 'false' }};
+document.querySelectorAll('section.module-zone h2').forEach(function(h){
+  var correspondance=h.textContent.trim().match(/^([34])\./); if(!correspondance){return;}
+  var numero=correspondance[1], parent=h.parentNode, d=document.createElement('details');
+  d.className='m3-section-repliable'; d.id=numero==='3'?'m3-resultats-panel':'m3-analyse-panel';
+  d.open=numero==='3'?ouvrirResultats:ouvrirAnalyse;
+  var summary=document.createElement('summary');
+  summary.className='m3-section-title';
+  summary.innerHTML='<span role="heading" aria-level="2"></span>';
+  summary.firstChild.textContent=h.textContent;
+  parent.insertBefore(d,h); d.appendChild(summary); h.remove();
+  while(d.nextElementSibling){d.appendChild(d.nextElementSibling);}
+});
+var cible=ouvrirResultats?document.getElementById('m3-resultats-panel'):(ouvrirAnalyse?document.getElementById('m3-analyse-panel'):null);
+if(cible){setTimeout(function(){cible.scrollIntoView({behavior:'smooth',block:'start'});},250);}
+var boutonPatients=document.getElementById('m3-toggle-patients');
+var panneauPatients=document.getElementById('m3-patient-editor');
+var etatEditeur=document.getElementById('patient_editeur_ouvert');
+var nombrePatients=document.getElementById('nb_patients');
+function actualiserLignesPatients(){
+  var limite=parseInt(nombrePatients.value,10)||1;
+  panneauPatients.querySelectorAll('[data-patient-index]').forEach(function(ligne){
+    ligne.hidden=parseInt(ligne.getAttribute('data-patient-index'),10)>limite;
+  });
+}
+boutonPatients.addEventListener('click',function(){
+  panneauPatients.hidden=!panneauPatients.hidden;
+  boutonPatients.setAttribute('aria-expanded',String(!panneauPatients.hidden));
+  etatEditeur.value=panneauPatients.hidden?'0':'1';
+  boutonPatients.textContent=panneauPatients.hidden?'Personnaliser les urgences':'Masquer la personnalisation';
+  actualiserLignesPatients();
+});
+nombrePatients.addEventListener('input',actualiserLignesPatients);
+actualiserLignesPatients();
+</script>
 {% endblock %}
