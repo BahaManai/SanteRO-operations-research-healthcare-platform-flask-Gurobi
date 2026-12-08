@@ -257,16 +257,22 @@ def _make_map(communes, sites, solution=None):
     carte = folium.Map(location=center, zoom_start=10, tiles="OpenStreetMap", control_scale=True, prefer_canvas=True)
     opened = {_id(site): site for site in solution["sites_ouverts"]} if solution else {}
     assignments = solution["affectations"] if solution else {}
-    palette = ["#087f5b", "#7357c8", "#d97706", "#2563a6", "#bc4c79", "#548235", "#07839a", "#ac6d18"]
-    colors = {identifier: palette[index % len(palette)] for index, identifier in enumerate(opened)}
+    # Convention cartographique : couleur des communes = statut d'inclusion,
+    # couleur des marqueurs = statut du site (candidat / clinique retenue).
+    commune_color = "#087f5b"
+    excluded_color = "#aebbb4"
+    assignment_color = "#7357c8"
+    sites_by_id = {_id(site): site for site in sites}
     for commune in communes:
         cid = _id(commune)
         allocation = assignments.get(cid)
-        color = colors.get(allocation["site_id"], "#16866b") if allocation else ("#aebbb4" if solution else "#16866b")
+        color = commune_color if allocation or not solution else excluded_color
         radius = max(5, min(15, 5 + float(commune["population"]) ** .5 / 45))
         content = f"<b>{escape(str(commune['nom']))}</b><br>Population : {float(commune['population']):,.0f}"
         if allocation:
-            content += f"<br>Clinique : {escape(str(allocation['site_id']))}<br>Distance : {float(allocation['distance']):.2f} km"
+            assigned_site = sites_by_id.get(str(allocation["site_id"]), {})
+            clinic_name = str(assigned_site.get("nom") or allocation["site_id"])
+            content += f"<br>Clinique : {escape(clinic_name)}<br>Distance : {float(allocation['distance']):.2f} km"
         elif solution:
             content += "<br>Commune non incluse dans cette optimisation"
         folium.CircleMarker([float(commune["y"]), float(commune["x"])], radius=radius, color=color, fill=True, fill_color=color,
@@ -274,7 +280,7 @@ def _make_map(communes, sites, solution=None):
         if allocation and allocation["site_id"] in opened:
             site = opened[allocation["site_id"]]
             folium.PolyLine([[float(commune["y"]), float(commune["x"])], [float(site["y"]), float(site["x"])]],
-                            color=color, weight=2, opacity=.56, tooltip=f"{float(allocation['distance']):.2f} km").add_to(carte)
+                            color=assignment_color, weight=2, opacity=.7, tooltip=f"{float(allocation['distance']):.2f} km").add_to(carte)
     for site in sites:
         sid = _id(site)
         selected = sid in opened
