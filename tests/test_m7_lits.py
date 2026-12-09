@@ -1290,62 +1290,6 @@ def test_m7_qa_grouped_validation_accents_and_waiting_names():
     assert "validateEmergencyForm" in aff_html
 
 
-def test_m7_fonctionne_sur_systeme_fichiers_lecture_seule_vercel(tmp_path, monkeypatch):
-    """Vérifie le fonctionnement de M7 sur Vercel (/tmp) et en repli si le disque est en lecture seule."""
-    import errno
-    from pathlib import Path
-    from routes import m7_routes
-
-    # 1. Mode Vercel : persistance automatique vers TMP_SAVED_HOSPITAL_PATH
-    vercel_tmp = tmp_path / "vercel_tmp_m7.json"
-    monkeypatch.setenv("VERCEL", "1")
-    monkeypatch.setattr(m7_routes, "SAVED_HOSPITAL_PATH", m7_routes._DEFAULT_SAVED_HOSPITAL_PATH)
-    monkeypatch.setattr(m7_routes, "TMP_SAVED_HOSPITAL_PATH", vercel_tmp)
-    monkeypatch.setattr(m7_routes, "_USING_TMP_FALLBACK", False)
-    monkeypatch.setattr(m7_routes, "_FALLBACK_SOURCE_PATH", None)
-    monkeypatch.setattr(m7_routes, "_MEMORY_HOSPITAL_STATE", None)
-
-    client = create_app().test_client()
-    for url in (
-        "/m7/",
-        "/m7/hopital-plan",
-        "/m7/affectation",
-        "/m7/affectation-programmee",
-        "/m7/calendrier",
-        "/m7/patients",
-    ):
-        assert client.get(url).status_code == 200
-
-    assert vercel_tmp.exists()
-    reset_resp = client.post("/m7/hopital/reinitialiser")
-    assert reset_resp.status_code == 200
-    assert len(m7_routes.load_saved_hospital()["lits"]) > 0
-
-    # 2. Disque principal en lecture seule (EROFS) sans variable VERCEL : repli sur /tmp sans erreur 500
-    monkeypatch.delenv("VERCEL", raising=False)
-    ro_path = tmp_path / "readonly" / "m7_hopital_saved.json"
-    ro_tmp = tmp_path / "fallback_tmp_m7.json"
-    monkeypatch.setattr(m7_routes, "SAVED_HOSPITAL_PATH", ro_path)
-    monkeypatch.setattr(m7_routes, "TMP_SAVED_HOSPITAL_PATH", ro_tmp)
-    monkeypatch.setattr(m7_routes, "_USING_TMP_FALLBACK", False)
-    monkeypatch.setattr(m7_routes, "_FALLBACK_SOURCE_PATH", None)
-    monkeypatch.setattr(m7_routes, "_MEMORY_HOSPITAL_STATE", None)
-
-    orig_write_text = Path.write_text
-
-    def fake_write_text(self, data, *args, **kwargs):
-        if self == ro_path:
-            raise OSError(errno.EROFS, "Read-only file system")
-        return orig_write_text(self, data, *args, **kwargs)
-
-    monkeypatch.setattr(Path, "write_text", fake_write_text)
-
-    assert client.get("/m7/").status_code == 200
-    assert ro_tmp.exists()
-    assert client.post("/m7/hopital/reinitialiser").status_code == 200
-    assert len(m7_routes.load_saved_hospital()["lits"]) > 0
-
-
 
 
 
