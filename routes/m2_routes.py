@@ -9,7 +9,10 @@
 Étape 7 : base la plus proche de chaque commune, export et animations.
 """
 
+import json
 import math
+from datetime import datetime
+from pathlib import Path
 
 import folium
 import pandas as pd
@@ -18,6 +21,7 @@ from flask import Blueprint, render_template, request
 from modules.m2_ambulances import courbe_couverture, detail_communes, glouton, solve
 
 bp = Blueprint("m2", __name__, url_prefix="/m2")
+RELAIS_M2_M3 = Path(__file__).resolve().parent.parent / "data" / "m2_to_m3_bases.json"
 
 # ----- Données de démonstration (x, y en km, région de Sfax) -----
 COMMUNES_DEMO = [
@@ -254,6 +258,35 @@ def page_m2():
             communes, bases = communes_num, bases_num
             population_normale = sum(c["population"] for c in communes)
             demande_scenario = sum(c["population"] * (1 + c["hausse"] / 100) for c in communes)
+
+            # 10. Relais M2 -> M3 : enregistrer les bases ouvertes pour les transférer en 1 clic vers M3
+            ouvertes_ids = {str(bid) for bid in resultat["solution"].get("bases_ouvertes", [])}
+            bases_ouvertes_m3 = [
+                {"id": b["id"], "x": float(b["x"]), "y": float(b["y"]), "type": "base_ambulance"}
+                for b in bases_num
+                if str(b["id"]) in ouvertes_ids
+            ]
+            if bases_ouvertes_m3:
+                taux_cov = round(100 * resultat["objectif"] / demande_scenario, 1) if demande_scenario else 0.0
+                relais_payload = {
+                    "bases": bases_ouvertes_m3,
+                    "vitesse_kmh": float(vitesse),
+                    "rayon_minutes": float(R),
+                    "nb_ambulances": int(K),
+                    "scenario": scenario,
+                    "population_couverte": float(resultat["objectif"]),
+                    "demande_totale": float(demande_scenario),
+                    "taux_couverture": taux_cov,
+                    "horodatage": datetime.now().strftime("%d/%m/%Y %H:%M"),
+                }
+                try:
+                    RELAIS_M2_M3.parent.mkdir(parents=True, exist_ok=True)
+                    RELAIS_M2_M3.write_text(
+                        json.dumps(relais_payload, ensure_ascii=False, indent=2),
+                        encoding="utf-8",
+                    )
+                except OSError:
+                    pass
 
         except ValueError as exc:   # nos messages sont déjà en français
             erreur = str(exc)

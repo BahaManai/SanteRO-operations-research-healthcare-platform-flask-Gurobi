@@ -10,7 +10,6 @@
 {% macro minutes(r) %}{{ '%g'|format(r) }} minute{{ 's' if r >= 2 }}{% endmacro %}
 
 {% block extra_css %}
-<link rel="icon" href="data:,">
 <style>
     /* 3. Cartes : ombre douce et petite barre colorée à gauche des titres */
     .m2-carte { padding: 1.25rem; margin-bottom: 1.25rem; background: #fff; border: 1px solid #e2e8f0; border-radius: 12px;
@@ -247,6 +246,18 @@
             <strong>{{ resultat.temps }} s</strong>
         </div>
     </div>
+    {% if resultat.solution.bases_ouvertes %}
+    <div id="m2-relais-m3" class="m2-relay-box">
+        <div class="m2-relay-text">
+            <strong>Relais M2 → M3 prêt :</strong>
+            {{ resultat.solution.bases_ouvertes|length }} base{{ 's' if resultat.solution.bases_ouvertes|length > 1 }} ouverte{{ 's' if resultat.solution.bases_ouvertes|length > 1 }}
+            (<strong>{{ resultat.solution.bases_ouvertes|join(", ") }}</strong> · vitesse {{ "%g"|format(vitesse) }} km/h) enregistrée{{ 's' if resultat.solution.bases_ouvertes|length > 1 }} pour la planification des tournées.
+        </div>
+        <a id="btn-envoyer-m3" href="{{ url_for('m3.page_m3', source='m2') }}" class="m2-bouton">
+            🚑 Envoyer les bases vers M3 (Tournées) →
+        </a>
+    </div>
+    {% endif %}
 </section>
 
 <!-- ===== 4. Impact du scénario (panne et/ou hausse de demande) ===== -->
@@ -348,6 +359,11 @@
     <div class="m2-actions">
         <button type="button" class="m2-secondaire" onclick="exporterCSV()">Exporter les communes (CSV)</button>
         <button type="button" class="m2-secondaire" onclick="exporterJSON()">Exporter les bases ouvertes (JSON)</button>
+        {% if resultat.solution.bases_ouvertes %}
+        <a href="{{ url_for('m3.page_m3', source='m2') }}" class="m2-secondaire" style="text-decoration:none; display:inline-flex; align-items:center; gap:.35rem; border-color:#0d9488; color:#0f766e; font-weight:700;">
+            🚑 Utiliser ces bases dans M3 →
+        </a>
+        {% endif %}
     </div>
 </section>
 

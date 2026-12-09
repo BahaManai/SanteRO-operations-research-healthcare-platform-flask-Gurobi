@@ -282,3 +282,59 @@ def test_m2_route_barre_navigation():
     for cible in ["chiffres", "impact", "carte", "courbe", "communes", "comparaison"]:
         assert f'href="#{cible}"' in page
         assert f'id="{cible}"' in page
+
+
+def test_m2_relais_vers_m3(tmp_path, monkeypatch):
+    """M2 enregistre ses bases ouvertes et les transmet en 1 clic vers M3 (/m3/?source=m2)."""
+    from routes import m2_routes, m3_routes
+
+    relais_tmp = tmp_path / "m2_to_m3_bases.json"
+    monkeypatch.setattr(m2_routes, "RELAIS_M2_M3", relais_tmp)
+    monkeypatch.setattr(m3_routes, "RELAIS_M2_M3", relais_tmp)
+
+    client = app.test_client()
+
+    # 1. Résoudre M2 (K=3, R=10, vitesse=60) -> bases ouvertes 2, 3, 5 enregistrées dans le relais
+    resp_m2 = client.post("/m2/", data=formulaire_demo(vitesse="60"))
+    assert resp_m2.status_code == 200
+    html_m2 = resp_m2.get_data(as_text=True)
+    assert 'id="btn-envoyer-m3"' in html_m2
+    assert "/m3/?source=m2" in html_m2
+    assert relais_tmp.exists()
+
+    # 2. Ouvrir M3 via le relais M2 -> les bases 2, 3, 5 et la vitesse 60 km/h sont pré-chargées
+    resp_m3_get = client.get("/m3/?source=m2")
+    assert resp_m3_get.status_code == 200
+    html_m3_get = resp_m3_get.get_data(as_text=True)
+    assert "Relais M2 → M3 actif" in html_m3_get
+    assert "Base 2" in html_m3_get and "Base 3" in html_m3_get and "Base 5" in html_m3_get
+    assert 'name="bases_source" value="m2"' in html_m3_get
+    assert 'id="vitesse_kmh" name="vitesse_kmh" min="20" max="120" value="60"' in html_m3_get
+
+    # 3. Résoudre M3 avec les bases issues de M2
+    resp_m3_post = client.post(
+        "/m3/",
+        data={
+            "bases_source": "m2",
+            "bases_ids": ["2", "3", "5"],
+            "par_base": "1",
+            "duree_max": "480",
+            "nb_patients": "6",
+            "taux_lits_libres": "10",
+            "temps_hopital": "10",
+            "vitesse_kmh": "60",
+            "limite_temps": "2",
+            "action": "resoudre",
+        },
+    )
+    assert resp_m3_post.status_code == 200
+    html_m3_post = resp_m3_post.get_data(as_text=True)
+    assert "Relais M2 → M3 actif" in html_m3_post
+    assert "Erreur pendant la résolution" not in html_m3_post
+
+    # 4. Revenir aux bases par défaut tout en gardant le bouton d'import M2 disponible
+    resp_m3_def = client.get("/m3/?source=defaut")
+    assert resp_m3_def.status_code == 200
+    html_m3_def = resp_m3_def.get_data(as_text=True)
+    assert 'id="btn-importer-m2"' in html_m3_def
+    assert 'name="bases_source" value="defaut"' in html_m3_def

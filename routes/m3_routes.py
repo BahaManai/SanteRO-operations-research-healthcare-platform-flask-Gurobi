@@ -1,5 +1,6 @@
 """Routes Flask — Module M3 : Tournées d'ambulances."""
 
+import json
 import math
 from pathlib import Path
 
@@ -25,6 +26,28 @@ TEMPS_SERVICE = 10        # minutes de prise en charge chez le patient
 MAX_PATIENTS_EXACT = 12   # au-delà, Gurobi devient trop lent pour une page web
 LIMITE_EXACT = 20         # secondes max laissées à Gurobi sur la page
 FICHIER_BENCHMARK = Path(__file__).resolve().parent.parent / "docs" / "m3_benchmark.csv"
+RELAIS_M2_M3 = Path(__file__).resolve().parent.parent / "data" / "m2_to_m3_bases.json"
+
+
+def _charger_relais_m2():
+    """Lit les dernières bases ouvertes envoyées par M2 (`data/m2_to_m3_bases.json`), ou None."""
+    if not RELAIS_M2_M3.exists():
+        return None
+    try:
+        contenu = json.loads(RELAIS_M2_M3.read_text(encoding="utf-8"))
+        bases = contenu.get("bases")
+        if not isinstance(bases, list) or not bases:
+            return None
+        bases_propres = [
+            {"id": b["id"], "x": float(b["x"]), "y": float(b["y"]), "type": "base_ambulance"}
+            for b in bases
+            if "id" in b and "x" in b and "y" in b
+        ]
+        if not bases_propres:
+            return None
+        return {**contenu, "bases": bases_propres}
+    except (OSError, ValueError, TypeError, KeyError):
+        return None
 
 COULEURS_AMB = ["#e6194b", "#4363d8", "#3cb44b", "#f58231", "#911eb4", "#008080", "#9a6324", "#800000"]
 COULEURS_URG = {1: "#d62728", 2: "#ff7f0e", 3: "#2ca02c"}
@@ -554,12 +577,24 @@ def _sensibilite(data, form):
 def page_m3():
     """Affiche la page M3 ; en POST, lit le formulaire et appelle `solve(data, params)`."""
     data = charger_donnees()
+    relais_m2 = _charger_relais_m2()
+    source_demandee = (
+        request.form.get("bases_source")
+        if request.method == "POST"
+        else request.args.get("source")
+    )
+    bases_source = "m2" if (source_demandee == "m2" and relais_m2) else "defaut"
+    if bases_source == "m2":
+        data = {**data, "sites_candidats": pd.DataFrame(relais_m2["bases"])}
+
     sites = _df(data, "sites_candidats")
     bases = sites[sites["type"] == "base_ambulance"]["id"].tolist()
     nb_patients_disponibles = len(_df(data, "patients"))
 
     form = dict(PARAMS_DEFAUT)
     form["nb_patients"] = min(form["nb_patients"], max(1, nb_patients_disponibles))
+    if bases_source == "m2" and request.method == "GET":
+        form["vitesse_kmh"] = _entier(relais_m2.get("vitesse_kmh"), 50, 20, 120)
     communes_liste = [{"id": c["id"], "nom": c["nom"]} for c in _df(data, "communes").to_dict("records")]
     form["urg_commune"] = str(communes_liste[0]["id"]) if communes_liste else ""
     contexte = {"form": form, "bases": bases, "communes_liste": communes_liste, "urgence": None, "resultat": None, "solution": None, "erreur": None,
@@ -568,7 +603,9 @@ def page_m3():
                 "max_patients_exact": MAX_PATIENTS_EXACT, "patients_editeur": _patients_editeur(data),
                 "patient_editeur_ouvert": False,
                 "nb_patients_disponibles": nb_patients_disponibles,
-                "nb_patients_avertissement": False}
+                "nb_patients_avertissement": False,
+                "relais_m2": relais_m2,
+                "bases_source": bases_source}
 
     if request.method == "POST":
         try:
