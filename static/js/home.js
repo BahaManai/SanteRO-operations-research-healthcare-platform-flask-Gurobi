@@ -63,16 +63,16 @@
 
     // --- Révélations au défilement ---
     gsap.utils.toArray('.reveal').forEach(function (el) {
-        gsap.from(el, { y: 40, opacity: 0, duration: 0.8, ease: 'power3.out',
+        gsap.from(el, { y: 40, opacity: 0, duration: 0.8, ease: 'power3.out', immediateRender: false,
             scrollTrigger: { trigger: el, start: 'top 88%', once: true } });
     });
 
     // Ligne du parcours
-    gsap.from('.journey', { '--line': 0, duration: 1.4, ease: 'power2.out',
+    gsap.from('.journey', { '--line': 0, duration: 1.4, ease: 'power2.out', immediateRender: false,
         scrollTrigger: { trigger: '.journey', start: 'top 80%', once: true } });
 
     // Cartes modules : apparition en cascade
-    gsap.from('.card', { y: 50, opacity: 0, duration: 0.7, stagger: 0.08, ease: 'power3.out',
+    gsap.from('.card', { y: 50, opacity: 0, duration: 0.7, stagger: 0.08, ease: 'power3.out', immediateRender: false,
         scrollTrigger: { trigger: '.cards', start: 'top 82%', once: true } });
 
     // Cartes modules : inclinaison 3D au survol
@@ -89,7 +89,7 @@
     });
 
     // Flux méthode
-    gsap.from('.flow-step b', { scale: 0, duration: 0.6, stagger: 0.15, ease: 'back.out(2)',
+    gsap.from('.flow-step b', { scale: 0, duration: 0.6, stagger: 0.15, ease: 'back.out(2)', immediateRender: false,
         scrollTrigger: { trigger: '.flow', start: 'top 80%', once: true } });
 
     // Défilement doux vers les ancres

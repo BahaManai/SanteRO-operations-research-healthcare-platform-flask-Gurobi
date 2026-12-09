@@ -557,16 +557,22 @@ def _sensibilite(data, form):
             crit = [a["attente_min"] for a in arrets if int(a["urgence"]) == 1]
             scenarios.append((axe, valeur, res["objectif"], sum(crit) / len(crit) if crit else None))
     fig = make_subplots(rows=1, cols=3, specs=[[{"secondary_y": True}] * 3],
-                        subplot_titles=("Coût et attente selon les ambulances", "Coût et attente selon les lits", "Coût et attente selon l'heure d'appel"))
+                        horizontal_spacing=0.14,
+                        subplot_titles=("Selon les ambulances", "Selon les lits libres", "Selon l'heure d'appel"))
     for col, axe, titre, unite in ((1, "Ambulances", "Ambulances", "ambulances"), (2, "Lits libres (%)", "Lits libres", "%"), (3, "Heure d'appel (min)", "Heure d'appel", "min")):
         pts = [s for s in scenarios if s[0] == axe]
-        fig.add_trace(go.Scatter(x=[s[1] for s in pts], y=[s[2] for s in pts], mode="lines+markers", name="Coût total", showlegend=(col == 1)), row=1, col=col, secondary_y=False)
-        fig.add_trace(go.Scatter(x=[s[1] for s in pts], y=[s[3] for s in pts], mode="lines+markers", name="Attente critique (min)", showlegend=(col == 1), line=dict(dash="dot")), row=1, col=col, secondary_y=True)
-        fig.update_xaxes(title_text="Appel du premier cas critique (min)" if col == 3 else unite,
+        fig.add_trace(go.Scatter(x=[s[1] for s in pts], y=[s[2] for s in pts], mode="lines+markers", name="Coût total", showlegend=(col == 1), line=dict(color="#e11d48", width=2.2)), row=1, col=col, secondary_y=False)
+        fig.add_trace(go.Scatter(x=[s[1] for s in pts], y=[s[3] for s in pts], mode="lines+markers", name="Attente critique (min)", showlegend=(col == 1), line=dict(color="#0284c7", dash="dot", width=2.2)), row=1, col=col, secondary_y=True)
+        fig.update_xaxes(title_text="Appel 1er critique (min)" if col == 3 else unite,
                          dtick=1 if col == 1 else None, row=1, col=col)
-        fig.update_yaxes(title_text="Coût", row=1, col=col, secondary_y=False)
-        fig.update_yaxes(title_text="Attente critique (min)", row=1, col=col, secondary_y=True)
-    fig.update_layout(template="plotly_white", height=380, margin=dict(l=20, r=15, t=55, b=45))
+        fig.update_yaxes(title_text="Coût" if col == 1 else "", tickformat=".0f", row=1, col=col, secondary_y=False)
+        fig.update_yaxes(title_text="Attente crit. (min)" if col == 3 else "", tickformat=".1f", row=1, col=col, secondary_y=True)
+    fig.update_layout(
+        template="plotly_white",
+        height=400,
+        margin=dict(l=55, r=55, t=78, b=52),
+        legend=dict(orientation="h", y=1.18, x=0.5, xanchor="center"),
+    )
     return fig.to_html(full_html=False, include_plotlyjs="cdn")
 
 

@@ -6,7 +6,7 @@
 .m6-exchange-card-readonly{padding:.85rem 1rem;border:1px solid #e3e9ec;border-radius:9px;background:#f7fafb}.m6-exchange-card-readonly h3{margin:0 0 .35rem;font-size:.9rem}.m6-exchange-card-readonly p{margin:.2rem 0;color:#52656e}.m6-picker-dialog{width:min(1100px,calc(100% - 1.5rem));max-height:calc(100% - 1.5rem)}.m6-picker-table-wrap{overflow:auto;max-height:65vh;border:1px solid #e3e9ec;border-radius:9px}.m6-picker-table{width:100%;min-width:650px;border-collapse:collapse}.m6-picker-table th,.m6-picker-table td{padding:.7rem .5rem;border-bottom:1px solid #e7edef;text-align:center}.m6-picker-table th:first-child{text-align:left;position:sticky;left:0;background:#fff;z-index:1}.m6-picker-cell{min-width:86px;cursor:pointer}.m6-picker-cell[data-service="matin"]{background:#fff4cc}.m6-picker-cell[data-service="soir"]{background:#ffeadb}.m6-picker-cell[data-service="nuit"]{background:#e5edfb}.m6-picker-cell:disabled{cursor:not-allowed;opacity:.48}.m6-picker-cell.is-selected{box-shadow:inset 0 0 0 3px #176b87}.m6-picker-note{margin:.6rem 0;color:#71808a;font-size:.8rem}.m6-exchange-dialog{width:min(680px,calc(100% - 2rem))}.m6-exchange-dialog form{display:grid;gap:1rem}@media(max-width:560px){.m6-exchange-form-grid{grid-template-columns:1fr}}
 </style>{% endblock %}
 {% block content %}
-<main class="m6-app" data-days="{{ etat.nb_jours }}" data-result="{{ 'true' if afficher_resultat else 'false' }}">
+<div class="m6-app" data-days="{{ etat.nb_jours }}" data-result="{{ 'true' if afficher_resultat else 'false' }}">
   <header class="m6-heading"><div><span class="m6-eyebrow">PLANIFICATION DES ÉQUIPES</span><h1>Planning du personnel</h1><p>Configurez les besoins de votre service et créez un planning équilibré.</p></div></header>
   {% if erreur %}<div class="m6-alert" role="alert"><strong>Vérifiez votre configuration</strong><span>{{ erreur }}</span></div>{% endif %}
   {% if not etat.registre %}<div class="m6-alert m6-alert-info"><strong>Registre du personnel à compléter</strong><span>{{ etat.registre_message }}</span><details class="m6-registry-help"><summary>Format du registre</summary><p>Le fichier <code>data/personnel_m6.csv</code> est le registre utilisé par Planning du personnel. Il est encodé en UTF-8 et contient les colonnes&nbsp;:</p><code class="m6-schema">id,nom,prenom,contrat,max_jours_semaine,max_heures_semaine</code><p>Vous pouvez créer le premier enregistrement avec «&nbsp;+ Ajouter un infirmier&nbsp;». Les données sont ensuite enregistrées durablement dans ce fichier. Aucun personnel fictif n’est ajouté.</p></details></div>{% endif %}
@@ -17,7 +17,7 @@
     {% endfor %}
   </nav>
 
-  <form id="m6-form" method="post" action="{{ url_for('m6.page_m6') }}">
+  <form id="m6-form" method="post" action="{{ url_for('m6.page_m6') }}" novalidate>
     <input type="hidden" id="nb_jours" name="nb_jours" value="{{ etat.nb_jours }}">
     <input type="hidden" name="preferences_json" id="preferences_json" value="{{ etat.preferences_json|e }}">
     <section class="m6-panel" data-panel="0">
@@ -72,16 +72,16 @@
         {% if succes_absence %}<div class="m6-alert m6-alert-info" role="status">{{ succes_absence }}{% if absence_active and absence_active.status == 'no_candidate' %} Le service reste en sous-effectif tant qu'aucune solution valide n'est confirm&#233;e.{% endif %}</div>{% endif %}
         <form method="post" class="m6-absence-declare-form">
           <input type="hidden" name="action" value="absence_declare"><input type="hidden" name="plan_id" value="{{ plan_actif.id }}">
-          <label class="m6-field">Affectation concern&#233;e<select name="affectation" required><option value="">Choisir une affectation du planning</option>{% for ligne in plan_actif.result.solution.planning %}{% for service in ligne.jours %}{% if service %}<option value="{{ ligne.infirmier }}|{{ loop.index0 }}|{{ service }}">{{ personnel_labels.get(ligne.infirmier,ligne.infirmier) }} ? J{{ loop.index }} ? {{ libelles_services[service] }} ? {{ plan_actif.context.heures_services[service] }} h</option>{% endif %}{% endfor %}{% endfor %}</select></label>
+          <label class="m6-field">Affectation concern&#233;e<select name="affectation" required><option value="">Choisir une affectation du planning</option>{% for ligne in plan_actif.result.solution.planning %}{% for service in ligne.jours %}{% if service %}<option value="{{ ligne.infirmier }}|{{ loop.index0 }}|{{ service }}">{{ personnel_labels.get(ligne.infirmier,ligne.infirmier) }} &#183; J{{ loop.index }} &#183; {{ libelles_services[service] }} &#183; {{ plan_actif.context.heures_services[service] }} h</option>{% endif %}{% endfor %}{% endfor %}</select></label>
           <label class="m6-field">Motif <span class="m6-optional">Facultatif</span><input name="motif" maxlength="250" placeholder="Pr&#233;cision facultative"></label>
           <button type="submit" class="m6-button m6-secondary">D&#233;clarer l'absence</button>
         </form>
         <h3>Historique des absences et remplacements <span class="m6-count">{{ absences|length }}</span></h3>
         {% for absence in absences|reverse %}
-        <article class="m6-absence-card"><div class="m6-exchange-card-head"><strong>{{ absence_people.get(absence.infirmier,absence.infirmier) }} ? J{{ absence.jour+1 }} &#183; {{ libelles_services[absence.service] }} &#183; {{ absence.duree }} h</strong><span class="m6-exchange-status m6-absence-status-{{ absence.status }}">{{ libelles_absences.get(absence.status,absence.status) }}</span></div>
+        <article class="m6-absence-card"><div class="m6-exchange-card-head"><strong>{{ absence_people.get(absence.infirmier,absence.infirmier) }} &#183; J{{ absence.jour+1 }} &#183; {{ libelles_services[absence.service] }} &#183; {{ absence.duree }} h</strong><span class="m6-exchange-status m6-absence-status-{{ absence.status }}">{{ libelles_absences.get(absence.status,absence.status) }}</span></div>
           <p>D&#233;clar&#233;e le <time>{{ absence.created_at[:16]|replace('T',' ') }} UTC</time>{% if absence.reason %} &#183; Motif : {{ absence.reason }}{% endif %}</p>
           {% if absence.replacement_id %}<p><strong>Rempla&#231;ant :</strong> {{ absence_people.get(absence.replacement_id,absence.replacement_id) }} &#183; Heures apr&#232;s remplacement : {{ absence.resulting_hours }} h &#183; Nuits : {{ absence.resulting_nights }}</p>{% endif %}
-          {% if absence.message %}<p class="m6-exchange-message">{{ absence.message|replace(' M6', '') }}{% if absence.status == 'no_candidate' %} Le service reste en sous-effectif.{% endif %}</p>{% endif %}
+          {% if absence.message %}<p class="m6-exchange-message">{{ absence.message|replace(' M6', '') }}</p>{% endif %}
           {% if absence.status in ['declared','pending','no_candidate'] %}
           <div class="m6-exchange-actions"><form method="post"><input type="hidden" name="action" value="absence_search"><input type="hidden" name="absence_id" value="{{ absence.id }}"><button type="submit" class="m6-button m6-secondary">Rechercher un rempla&#231;ant</button></form><form method="post"><input type="hidden" name="action" value="absence_cancel"><input type="hidden" name="absence_id" value="{{ absence.id }}"><button type="submit" class="m6-button m6-link-button">Annuler la d&#233;claration</button></form></div>
           {% endif %}
@@ -151,7 +151,7 @@
       <div class="m6-dialog-actions"><button type="button" id="m6-cancel-dialog" class="m6-button m6-secondary">Annuler</button><button type="submit" class="m6-button m6-primary">Enregistrer</button></div>
     </form>
   </dialog>
-</main>
+</div>
 {% endblock %}
 {% block extra_js %}
 <script src="{{ url_for('static', filename='js/m6.js') }}" defer></script>

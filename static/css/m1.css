@@ -63,3 +63,34 @@
 .m1-multicriteria-extra strong{color:var(--m1-deep);font-variant-numeric:tabular-nums}
 @media(max-width:900px){.m1-multicriteria-kpis{grid-template-columns:repeat(2,minmax(0,1fr))}.m1-multicriteria-detail-grid{grid-template-columns:repeat(2,minmax(0,1fr))}}
 @media(max-width:560px){.m1-multicriteria-kpis{grid-template-columns:1fr;gap:10px;margin-top:14px}.m1-multicriteria-kpis .m1-kpi{min-height:125px;padding:17px}.m1-multicriteria-kpis .m1-kpi>strong{margin:10px 0 4px;font-size:1.55rem}.m1-multicriteria-detail-body{gap:12px;padding:13px}.m1-multicriteria-details>summary{padding:13px 14px}.m1-multicriteria-detail-grid{grid-template-columns:1fr}.m1-multicriteria-detail-grid>div+div{border-top:1px solid var(--m1-line);border-left:0}.m1-multicriteria-weights{align-items:flex-start}.m1-multicriteria-weights>strong{width:100%}.m1-multicriteria-formula code{font-size:.73rem}}
+
+/* Responsive mobile fixes (Step 4 & Comparator modal, no horizontal overflow) */
+@media (max-width: 600px) {
+  .m1, .m1-panel, .m1-result-block, .m1-distance-chart, .m1-scenario-results, .m1-scenario-editor {
+    min-width: 0;
+    max-width: 100%;
+    overflow-x: clip;
+  }
+  .m1-manager-shell {
+    width: calc(100vw - 20px) !important;
+    max-width: calc(100vw - 20px) !important;
+  }
+  .m1-table-wrap, .m1-comparison-table-wrap {
+    max-width: 100%;
+    overflow-x: auto;
+    -webkit-overflow-scrolling: touch;
+  }
+  .m1-comparison-table {
+    min-width: 0 !important;
+    width: 100%;
+  }
+  .m1-scenario-dialog {
+    width: calc(100vw - 12px) !important;
+    max-width: calc(100vw - 12px) !important;
+    margin: auto;
+  }
+  .m1-multicriteria-formula code {
+    word-break: break-word;
+    overflow-wrap: anywhere;
+  }
+}

@@ -3647,9 +3647,11 @@ function basculerColorationGantt(mode) {
         yref: "paper",
         text: `Fermeture ${String(heureFin).padStart(2, "0")}:00`,
         showarrow: false,
-        xanchor: "left",
+        xanchor: "right",
         yanchor: "top",
-        font: { color: "#b91c1c", size: 12 },
+        xshift: -6,
+        yshift: -4,
+        font: { color: (document.documentElement.getAttribute("data-theme") === "dark") ? "#fca5a5" : "#b91c1c", size: 11 },
     });
 
     if (heureUrgMin !== null && heureUrgMin !== undefined) {

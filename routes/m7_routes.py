@@ -3381,6 +3381,8 @@ def affecter_urgence_maintenant():
     }
 
     room_caps = {}
+    reservations = state.get("reservations_lits", [])
+    req_start_urg = _parse_iso_date(date_entree_iso)
     for b in saved_beds:
         r_id = b.get("room_id", b["id"])
         room_caps[r_id] = room_caps.get(r_id, 0) + 1
@@ -3388,6 +3390,21 @@ def affecter_urgence_maintenant():
             for mate in saved_beds:
                 if mate.get("room_id") == r_id and not mate.get("occupied"):
                     mate["allowed_gender"] = b["occupied_gender"]
+        if req_start_urg is not None and reservations and b.get("available", True) and not b.get("occupied"):
+            ok_period, _, _ = _evaluate_bed_for_period(
+                bed=b,
+                req_start=req_start_urg,
+                req_duration=solver_stay,
+                all_beds=saved_beds,
+                reservations=reservations,
+                service=service,
+                care_level=int(care_level),
+                isolation_required=isolation,
+                required_equipment=equipments,
+                gender=gender_code,
+            )
+            if not ok_period:
+                b["available"] = False
 
     data = {
         "patients": [emergency_patient],

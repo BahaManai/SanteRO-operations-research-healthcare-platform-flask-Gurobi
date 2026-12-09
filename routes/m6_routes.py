@@ -811,6 +811,13 @@ def page_m6():
     if resultat is None and plan_actif:
         resultat = plan_actif["result"]
     contexte_actif = plan_actif.get("context", {}) if plan_actif else {}
+    if request.method == "GET" and afficher_resultat and contexte_actif:
+        if contexte_actif.get("infirmiers"):
+            etat["infirmiers"] = contexte_actif["infirmiers"]
+        if contexte_actif.get("nb_jours"):
+            etat["nb_jours"] = contexte_actif["nb_jours"]
+        if contexte_actif.get("preferences") is not None:
+            etat["preferences_json"] = json.dumps(contexte_actif["preferences"], ensure_ascii=False)
     resultat_actif = plan_actif.get("result") if plan_actif else None
     absences = echanges.get("absences", [])
     absence_active = next((a for a in absences if a.get("id") == request.args.get("absence")), None)

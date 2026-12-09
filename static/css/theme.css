@@ -1252,3 +1252,208 @@ html[data-theme="dark"] .js-plotly-plot .plotly .zerolinelayer path { stroke: va
 @media print {
     .theme-toggle { display: none !important; }
 }
+
+/* ==========================================================================
+   QA FULL-PLATFORM FIXES — CONTRASTES MODE SOMBRE, RESPONSIVE & FINITIONS
+   ========================================================================== */
+
+/* Accueil : pastille d'icône et barre inférieure accordées à chaque module */
+body.mod-home .card .card-icon {
+    background: linear-gradient(135deg, var(--card-accent, var(--accent)), color-mix(in srgb, var(--card-accent, var(--accent)) 68%, #0f172a)) !important;
+}
+body.mod-home .card::after {
+    background: var(--card-accent, var(--accent)) !important;
+}
+
+/* M2 : contrastes Mode Sombre (KPIs, légende, relais M2->M3, badges) */
+html[data-theme="dark"] body.mod-m2 .m2-tuile strong { color: var(--text) !important; }
+html[data-theme="dark"] body.mod-m2 .m2-legende { color: var(--text-2) !important; }
+html[data-theme="dark"] body.mod-m2 .m2-oui { color: #4ade80 !important; }
+html[data-theme="dark"] body.mod-m2 .m2-non,
+html[data-theme="dark"] body.mod-m2 .m2-moins { color: #fca5a5 !important; }
+html[data-theme="dark"] body.mod-m2 .m2-hausse { color: #fbbf24 !important; }
+body.mod-m2 .m2-secondaire.m2-relay-link {
+    text-decoration: none;
+    display: inline-flex;
+    align-items: center;
+    gap: .35rem;
+    border-color: var(--accent) !important;
+    color: var(--accent-ink) !important;
+    font-weight: 700;
+}
+
+/* M3 : en-tête DISTANCE non tronqué et KPIs mobiles lisibles */
+body.mod-m3 .m3-table th { white-space: nowrap; }
+@media (max-width: 600px) {
+    body.mod-m3 .m3-kpi b,
+    body.mod-m3 .m3-kpi strong,
+    body.mod-m3 .m3-kpi-val {
+        font-size: clamp(0.95rem, 4.1vw, 1.35rem) !important;
+        white-space: normal !important;
+        overflow: visible !important;
+        text-overflow: clip !important;
+        overflow-wrap: anywhere;
+    }
+}
+
+/* M4 : barre de presets en tête & cartes d'arrêts en Mode Sombre */
+body.mod-m4 .m4-presets-bar {
+    margin-bottom: 1.25rem;
+    padding-bottom: 1rem;
+    border-bottom: 1px solid var(--border);
+}
+html[data-theme="dark"] body.mod-m4 .m4-route-stop {
+    background: var(--surface-2) !important;
+    border-color: var(--border-strong) !important;
+    color: var(--text) !important;
+}
+html[data-theme="dark"] body.mod-m4 .m4-route-stop small {
+    color: var(--muted) !important;
+}
+
+/* M6 : Mode Sombre Étape 1 (période sélectionnée, sous-cartes, compteur, boutons jours) & Étape 5 (échanges, absences) */
+html[data-theme="dark"] body.mod-m6 .m6-choice span {
+    background: var(--surface-2) !important;
+    border-color: var(--border) !important;
+    color: var(--text) !important;
+}
+html[data-theme="dark"] body.mod-m6 .m6-choice input:checked + span {
+    background: rgba(74, 222, 128, .20) !important;
+    border-color: var(--accent) !important;
+    box-shadow: 0 0 0 2px rgba(74, 222, 128, .28) !important;
+    color: var(--text) !important;
+}
+html[data-theme="dark"] body.mod-m6 .m6-choice strong,
+html[data-theme="dark"] body.mod-m6 .m6-choice span { color: var(--text) !important; }
+html[data-theme="dark"] body.mod-m6 .m6-choice small { color: var(--muted) !important; }
+html[data-theme="dark"] body.mod-m6 .m6-calendar-days button {
+    background: var(--surface-2) !important;
+    border: 1px solid var(--border-strong) !important;
+    color: var(--text) !important;
+}
+html[data-theme="dark"] body.mod-m6 .m6-calendar-days button.unavailable {
+    background: rgba(239, 68, 68, .25) !important;
+    border-color: #f87171 !important;
+    color: #fecaca !important;
+}
+html[data-theme="dark"] body.mod-m6 .m6-profile-readonly div {
+    background: var(--surface-2) !important;
+    border: 1px solid var(--border) !important;
+}
+html[data-theme="dark"] body.mod-m6 .m6-profile-readonly span { color: var(--muted) !important; }
+html[data-theme="dark"] body.mod-m6 .m6-profile-readonly strong { color: var(--text) !important; }
+html[data-theme="dark"] body.mod-m6 .m6-count,
+html[data-theme="dark"] body.mod-m6 .m6-period-badge {
+    background: rgba(74, 222, 128, .18) !important;
+    color: #86efac !important;
+    border: 1px solid rgba(74, 222, 128, .35) !important;
+}
+html[data-theme="dark"] body.mod-m6 .m6-exchange-section,
+html[data-theme="dark"] body.mod-m6 .m6-absence-tools,
+html[data-theme="dark"] body.mod-m6 .m6-candidate-card {
+    background: var(--surface) !important;
+    border-color: var(--border) !important;
+    color: var(--text) !important;
+}
+html[data-theme="dark"] body.mod-m6 .m6-exchange-section summary,
+html[data-theme="dark"] body.mod-m6 .m6-exchange-card,
+html[data-theme="dark"] body.mod-m6 .m6-absence-card {
+    color: var(--text) !important;
+    border-color: var(--border) !important;
+}
+html[data-theme="dark"] body.mod-m6 .m6-exchange-message,
+html[data-theme="dark"] body.mod-m6 .m6-exchange-filter,
+html[data-theme="dark"] body.mod-m6 .m6-exchange-card time,
+html[data-theme="dark"] body.mod-m6 .m6-exchange-events {
+    color: var(--muted) !important;
+}
+html[data-theme="dark"] body.mod-m6 .m6-exchange-section select,
+html[data-theme="dark"] body.mod-m6 .m6-exchange-section input,
+html[data-theme="dark"] body.mod-m6 .m6-exchange-section textarea {
+    background: var(--surface-2) !important;
+    color: var(--text) !important;
+    border-color: var(--border-strong) !important;
+}
+
+/* M7 : Mode Sombre /m7/affectation (formulaire urgence + badges Choix 1 / Choix 2) & libellés plan */
+html[data-theme="dark"] body.mod-m7 .m7-urg-box,
+html[data-theme="dark"] body.mod-m7 .m7-choice-card {
+    background: var(--surface) !important;
+    border-color: var(--border) !important;
+    color: var(--text) !important;
+}
+html[data-theme="dark"] body.mod-m7 .m7-urg-box h2,
+html[data-theme="dark"] body.mod-m7 .m7-urg-box label,
+html[data-theme="dark"] body.mod-m7 .m7-choice-card strong {
+    color: var(--text) !important;
+}
+html[data-theme="dark"] body.mod-m7 .m7-urg-box p,
+html[data-theme="dark"] body.mod-m7 .m7-choice-card span:not(.m7-choice-tag) {
+    color: var(--muted) !important;
+}
+html[data-theme="dark"] body.mod-m7 .m7-choice-tag {
+    background: rgba(34, 211, 238, .18) !important;
+    color: #67e8f9 !important;
+    border: 1px solid rgba(34, 211, 238, .35) !important;
+}
+html[data-theme="dark"] body.mod-m7 .m7-preset-badge {
+    background: rgba(244, 63, 94, .22) !important;
+    color: #fda4af !important;
+    border: 1px solid rgba(244, 63, 94, .35) !important;
+}
+html[data-theme="dark"] body.mod-m7 .m7-urg-box input:disabled {
+    background: var(--surface-2) !important;
+    color: var(--muted) !important;
+}
+body.mod-m7 .m7-bed-card,
+body.mod-m7 .m7-bed-tile {
+    min-width: 78px;
+}
+
+/* M8 : Mode Sombre (EN BREF, légende fournisseurs, badges onglets, cadres graphiques Plotly) */
+html[data-theme="dark"] body.mod-m8 .m8-chart,
+html[data-theme="dark"] body.mod-m8 .m8-viz-carte {
+    background: var(--surface) !important;
+    border-color: var(--border) !important;
+    color: var(--text) !important;
+}
+html[data-theme="dark"] body.mod-m8 .m8-viz-carte figcaption strong { color: var(--text) !important; }
+html[data-theme="dark"] body.mod-m8 .m8-viz-carte figcaption small { color: var(--muted) !important; }
+html[data-theme="dark"] body.mod-m8 .m8-bascule { background: var(--surface-2) !important; }
+html[data-theme="dark"] body.mod-m8 .m8-bascule button { color: var(--muted) !important; }
+html[data-theme="dark"] body.mod-m8 .m8-bascule .m8-bascule-actif {
+    background: var(--accent) !important;
+    color: #071321 !important;
+}
+html[data-theme="dark"] body.mod-m8 .m8-bref {
+    background: rgba(251, 191, 36, .10) !important;
+    border-color: rgba(251, 191, 36, .32) !important;
+    color: var(--text) !important;
+}
+html[data-theme="dark"] body.mod-m8 .m8-bref p,
+html[data-theme="dark"] body.mod-m8 .m8-bref strong {
+    color: var(--text) !important;
+}
+html[data-theme="dark"] body.mod-m8 .m8-bref-titre {
+    color: #fcd34d !important;
+}
+html[data-theme="dark"] body.mod-m8 .m8-legende {
+    background: var(--surface-2) !important;
+    border-color: var(--border) !important;
+    color: var(--text) !important;
+}
+html[data-theme="dark"] body.mod-m8 .m8-legende span {
+    color: var(--text) !important;
+}
+html[data-theme="dark"] body.mod-m8 .m8-legende-titre {
+    color: var(--muted) !important;
+}
+html[data-theme="dark"] body.mod-m8 .m8-onglet-badge,
+html[data-theme="dark"] body.mod-m8 .m8-compte {
+    background: rgba(251, 191, 36, .20) !important;
+    color: #fde68a !important;
+}
+html[data-theme="dark"] body.mod-m8 .m8-onglet-actif .m8-onglet-badge {
+    background: rgba(7, 19, 33, .25) !important;
+    color: #071321 !important;
+}

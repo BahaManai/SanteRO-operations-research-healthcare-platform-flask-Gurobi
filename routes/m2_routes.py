@@ -86,8 +86,13 @@ def lire_tableaux(formulaire):
 def convertir_tableaux(communes_texte, bases_texte):
     """Transforme les textes des tableaux en nombres et vérifie les valeurs."""
     communes = []
+    noms_vus = set()
     for c in communes_texte:
         nom = c["nom"]
+        cle_nom = nom.casefold()
+        if cle_nom in noms_vus:
+            raise ValueError(f"La commune « {nom} » est présente plusieurs fois : chaque commune doit avoir un nom unique.")
+        noms_vus.add(cle_nom)
         population = lire_nombre(c["population"], f"La population de {nom}")
         hausse = lire_nombre(c["hausse"] or 0, f"La hausse de {nom}")   # case vide = 0 %
         if population < 0:
@@ -100,8 +105,13 @@ def convertir_tableaux(communes_texte, bases_texte):
                          "population": population, "hausse": hausse})
 
     bases = []
+    ids_vus = set()
     for b in bases_texte:
         id_base = str(b["id"]).strip()
+        cle_id = id_base.casefold()
+        if cle_id in ids_vus:
+            raise ValueError(f"L'identifiant de base « {id_base} » est présent plusieurs fois : chaque base doit avoir un identifiant unique.")
+        ids_vus.add(cle_id)
         bases.append({"id": int(id_base) if id_base.isdigit() else id_base,
                       "x": lire_nombre(b["x"], f"La coordonnée x de la base {id_base}"),
                       "y": lire_nombre(b["y"], f"La coordonnée y de la base {id_base}"),

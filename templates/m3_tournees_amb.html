@@ -116,7 +116,7 @@
                 <input type="number" id="limite_temps" name="limite_temps" min="1" max="30" value="{{ form.limite_temps }}">
             </div>
             {% for cle, lib, defaut in [('cible_critique','Délai cible critique (min)',30),('cible_urgent','Délai cible urgent (min)',60),('cible_normal','Délai cible normal (min)',120),('penalite_critique','Pénalité retard critique/min',50),('penalite_urgent','Pénalité retard urgent/min',10),('penalite_normal','Pénalité retard normal/min',2)] %}
-            <div class="m3-field"><label for="{{ cle }}">{{ lib }}</label><input type="number" id="{{ cle }}" name="{{ cle }}" min="1" value="{{ form.get(cle, defaut) }}"></div>
+            <div class="m3-field"><label for="{{ cle }}">{{ lib }}</label><input type="number" id="{{ cle }}" name="{{ cle }}" min="1" max="1000" value="{{ form.get(cle, defaut) }}"></div>
             {% endfor %}
         </div>
         <div class="m3-form-actions">
@@ -354,7 +354,7 @@
             <div class="m3-alert">{{ comparaison.erreur }}</div>
         {% else %}
             {% if comparaison.plafonne %}
-            <div class="m3-warn">Comparaison limitée aux {{ comparaison.nb_patients }} premiers patients (Gurobi serait trop lent au-delà).</div>
+            <div class="m3-warn">Comparaison limitée aux {{ comparaison.nb_patients }} premiers patients (licence Gurobi restreinte au-delà de 14 patients / complexité exponentielle).</div>
             {% endif %}
             <div class="m3-duo">
                 <div class="m3-carte">
@@ -485,6 +485,21 @@ boutonPatients.addEventListener('click',function(){
 });
 nombrePatients.addEventListener('input',actualiserLignesPatients);
 actualiserLignesPatients();
+
+var champDureeMax=document.getElementById('duree_max');
+var champUrgHeure=document.getElementById('urg_heure');
+if(champDureeMax && champUrgHeure){
+  function syncUrgHeureMax(){
+    var tVal=parseInt(champDureeMax.value,10);
+    if(!isNaN(tVal) && tVal>1){
+      champUrgHeure.max=String(tVal-1);
+      var aide=champUrgHeure.parentElement && champUrgHeure.parentElement.querySelector('small');
+      if(aide){aide.textContent="L'appel doit avoir lieu avant la fin de l'horizon T ("+tVal+" min).";}
+    }
+  }
+  champDureeMax.addEventListener('input',syncUrgHeureMax);
+  syncUrgHeureMax();
+}
 
 /* GSAP motion: result reveal, KPI cascade, accordion transitions and dispatch callout. */
 var reduceMotion=window.matchMedia('(prefers-reduced-motion: reduce)').matches;

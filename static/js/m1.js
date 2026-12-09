@@ -458,8 +458,10 @@
         if (finalButton) { finalScenarioId = finalButton.dataset.scenarioFinal; renderComparison(); }
         if (editButton) { const item = scenarios.find(row => row.id === editButton.dataset.scenarioEdit); if (item) loadEditor(item); }
         if (deleteButton) {
-          scenarios = scenarios.filter(row => row.id !== deleteButton.dataset.scenarioDelete);
-          if (finalScenarioId === deleteButton.dataset.scenarioDelete) finalScenarioId = 'initial';
+          const deletedId = deleteButton.dataset.scenarioDelete;
+          scenarios = scenarios.filter(row => row.id !== deletedId);
+          if (finalScenarioId === deletedId) finalScenarioId = 'initial';
+          if (editingScenarioId === deletedId) resetEditor();
           renderComparison();
         }
       });

@@ -13,7 +13,9 @@
 <style>
     /* 3. Cartes : ombre douce et petite barre colorée à gauche des titres */
     .m2-carte { padding: 1.25rem; margin-bottom: 1.25rem; background: #fff; border: 1px solid #e2e8f0; border-radius: 12px;
-                box-shadow: 0 2px 8px rgba(15, 23, 42, .06); }
+                box-shadow: 0 2px 8px rgba(15, 23, 42, .06); min-width: 0; max-width: 100%; }
+    .m2-table-wrap { overflow-x: auto; max-width: 100%; -webkit-overflow-scrolling: touch; }
+    #m2-courbe { width: 100%; max-width: 100%; overflow: hidden; }
     .m2-carte h2 { margin-bottom: .9rem; padding-left: .6rem; border-left: 4px solid #155e75; font-size: 1.15rem; color: #155e75; }
 
     /* 2. En-tête de page */
@@ -57,9 +59,13 @@
     /* 4. Tableaux : une ligne sur deux grisée, ligne survolée surlignée */
     .m2-table tr:nth-child(even) td { background: #f8fafc; }
     .m2-table tr:hover td { background: #ecfeff; }
-    .m2-table input[type=text], .m2-table input[type=number] { width: 100%; padding: .3rem; border: 1px solid #cbd5e1; border-radius: 4px; }
+    .m2-table input[type=text], .m2-table input[type=number] { width: 100%; min-width: 4.5rem; padding: .3rem; border: 1px solid #cbd5e1; border-radius: 4px; box-sizing: border-box; }
     .m2-deux { display: grid; grid-template-columns: 3fr 2fr; gap: 1rem; }
-    #table-communes td:first-child input { min-width: 10rem; }
+    #table-communes td:first-child input { min-width: 9rem; }
+    @media (max-width: 600px) {
+        .m2-champ { width: 100%; margin-right: 0; margin-bottom: .6rem; }
+        .m2-champ input, .m2-champ select { width: 100%; box-sizing: border-box; }
+    }
     .m2-oui { color: #166534; font-weight: 700; }
     .m2-non { color: #991b1b; font-weight: 700; }
     .m2-aide { color: #64748b; font-size: .85rem; margin: .4rem 0; }
@@ -134,6 +140,7 @@
         <!-- Tableau des communes -->
         <section class="m2-carte">
             <h2>Communes</h2>
+            <div class="m2-table-wrap">
             <table class="m2-table" id="table-communes">
                 <thead><tr><th>Nom</th><th>x (km)</th><th>y (km)</th><th>Population</th><th>Hausse (%)</th><th></th></tr></thead>
                 <tbody>
@@ -149,6 +156,7 @@
                     {% endfor %}
                 </tbody>
             </table>
+            </div>
             <button type="button" class="m2-petit m2-ajouter" onclick="ajouterLigne('table-communes')">+ Ajouter une commune</button>
             <p class="m2-aide">Ou importer un CSV (colonnes : nom, x, y, population) — il remplace le tableau :</p>
             <input type="file" name="csv_communes" accept=".csv">
@@ -157,6 +165,7 @@
         <!-- Tableau des bases -->
         <section class="m2-carte">
             <h2>Bases candidates</h2>
+            <div class="m2-table-wrap">
             <table class="m2-table" id="table-bases">
                 <thead><tr><th>Base</th><th>x (km)</th><th>y (km)</th><th>En panne ?</th><th></th></tr></thead>
                 <tbody>
@@ -174,6 +183,7 @@
                     {% endfor %}
                 </tbody>
             </table>
+            </div>
             <button type="button" class="m2-petit m2-ajouter" onclick="ajouterLigne('table-bases')">+ Ajouter une base</button>
             <p class="m2-aide">Ou importer un CSV (colonnes : id, x, y) — il remplace le tableau :</p>
             <input type="file" name="csv_bases" accept=".csv">
@@ -330,6 +340,7 @@
 <!-- ===== 6. Communes ===== -->
 <section class="m2-carte m2-section" id="communes">
     <h2>Communes</h2>
+    <div class="m2-table-wrap">
     <table class="m2-table" id="table-resultats">
         <tr><th>Commune</th><th>Population</th><th>Hausse</th><th>Demande du scénario</th><th>Couverte ?</th>
             <th>Base affectée</th><th>Temps (min)</th></tr>
@@ -356,11 +367,12 @@
         </tr>
         {% endfor %}
     </table>
+    </div>
     <div class="m2-actions">
         <button type="button" class="m2-secondaire" onclick="exporterCSV()">Exporter les communes (CSV)</button>
         <button type="button" class="m2-secondaire" onclick="exporterJSON()">Exporter les bases ouvertes (JSON)</button>
         {% if resultat.solution.bases_ouvertes %}
-        <a href="{{ url_for('m3.page_m3', source='m2') }}" class="m2-secondaire" style="text-decoration:none; display:inline-flex; align-items:center; gap:.35rem; border-color:#0d9488; color:#0f766e; font-weight:700;">
+        <a href="{{ url_for('m3.page_m3', source='m2') }}" class="m2-secondaire m2-relay-link">
             🚑 Utiliser ces bases dans Tournées d'ambulances →
         </a>
         {% endif %}
@@ -443,15 +455,23 @@
     const BASES_OUVERTES = {{ (bases|selectattr("id", "in", resultat.solution.bases_ouvertes)|list if resultat else [])|tojson }};
     if (COURBE.length && window.Plotly) {
         const K = COURBE.map(p => p.K);
+        const getM2PlotTheme = () => {
+            const dark = document.documentElement.getAttribute("data-theme") === "dark";
+            return {
+                paper_bgcolor: "rgba(0,0,0,0)",
+                plot_bgcolor: "rgba(0,0,0,0)",
+                font: {color: dark ? "#e2e8f0" : "#0f172a"},
+                xaxis: {title: "Nombre d'ambulances K", dtick: 1, gridcolor: dark ? "rgba(148,163,184,0.18)" : "#e2e8f0", zerolinecolor: dark ? "rgba(148,163,184,0.28)" : "#cbd5e1"},
+                yaxis: {title: "Taux de couverture (%)", range: [0, 105], gridcolor: dark ? "rgba(148,163,184,0.18)" : "#e2e8f0", zerolinecolor: dark ? "rgba(148,163,184,0.28)" : "#cbd5e1"},
+                legend: {orientation: "h", y: 1.12, font: {color: dark ? "#e2e8f0" : "#0f172a"}},
+            };
+        };
+        const t = getM2PlotTheme();
         Plotly.newPlot("m2-courbe", [
-            {x: K, y: COURBE.map(p => p.taux_gurobi), name: "Gurobi (exact)", mode: "lines+markers", line: {color: "#155e75"}},
-            {x: K, y: COURBE.map(p => p.taux_glouton), name: "Glouton", mode: "lines+markers", line: {color: "#f59e0b", dash: "dot"}},
-        ], {
-            margin: {t: 10, r: 10, b: 45, l: 55},
-            xaxis: {title: "Nombre d'ambulances K", dtick: 1},
-            yaxis: {title: "Taux de couverture (%)", range: [0, 105]},
-            legend: {orientation: "h", y: 1.1},
-        }, {displayModeBar: false, responsive: true});
+            {x: K, y: COURBE.map(p => p.taux_gurobi), name: "Gurobi (exact)", mode: "lines+markers", line: {color: "#ea580c", width: 2.5}},
+            {x: K, y: COURBE.map(p => p.taux_glouton), name: "Glouton", mode: "lines+markers", line: {color: "#38bdf8", dash: "dot", width: 2}},
+        ], Object.assign({margin: {t: 14, r: 12, b: 48, l: 55}}, t), {displayModeBar: false, responsive: true});
+        window.addEventListener("theme-change", () => Plotly.relayout("m2-courbe", getM2PlotTheme()));
     }
 
     // Fait télécharger un fichier créé dans le navigateur (pas besoin de route Flask)
