@@ -234,12 +234,12 @@ def test_m1_import_csv_communes_et_sites(isolated_m1_data):
     client = app_client()
     commune_csv = io.BytesIO("id;nom;latitude;longitude;population\nC8;Test;36.9;10.2;4000\n".encode())
     response = client.post("/m1/", data={"action": "import_communes", "fichier_csv": (commune_csv, "communes.csv")}, content_type="multipart/form-data")
-    assert b"1 communes" in response.data
+    assert "1 commune importée".encode() in response.data
     communes = m1_routes._load_m1_data()["communes"]
     assert len(communes) == 1 and communes[0]["x"] == 10.2 and communes[0]["y"] == 36.9
     site_csv = io.BytesIO(b"id,nom,x,y,cout_fixe,type\nS9,Site test,10.25,36.85,20000,clinique\n")
     response = client.post("/m1/", data={"action": "import_sites", "fichier_csv": (site_csv, "sites.csv")}, content_type="multipart/form-data")
-    assert b"1 sites candidats cliniques" in response.data
+    assert "1 site candidat clinique importé".encode() in response.data
     with (isolated_m1_data / "sites_candidats.csv").open(encoding="utf-8", newline="") as stream:
         rows = list(csv.DictReader(stream))
     assert {row["id"] for row in rows} == {"S9", "A1"}
@@ -501,7 +501,7 @@ def test_m1_route_refuse_p_superieur_aux_sites_selectionnes(monkeypatch):
     monkeypatch.setattr(m1_routes, "_make_map", lambda *args: "<iframe>Carte</iframe>")
     response = app_client().post("/m1/", data={"nb_centres": "2", "communes": ["C1"], "sites": ["S1"]})
     assert response.status_code == 200
-    assert b"seulement 1 sites candidats" in response.data
+    assert b"seulement 1 site candidat" in response.data
 
 
 def test_m1_resolution_reelle_jusqua_la_carte_et_aux_graphiques(monkeypatch):
@@ -541,3 +541,100 @@ def test_m1_tranches_de_distance_resument_toutes_les_affectations():
     assert summary["most_common"]["count"] == 2
     assert summary["farthest"]["label"] == "8-10 km"
     assert summary["farthest"]["count"] == 1
+
+
+def test_m1_qa_validations_utf8_dom_et_js(isolated_m1_data):
+    """Couvre les corrections QA 2.1 à 2.5 et 4.1–4.2 (CSV, DOM, regex, accents, Plotly, GSAP)."""
+    client = app_client()
+
+    # 2.3 : nb_centres=abc retourne un message français explicite sans fuite int()
+    bad_p = client.post(
+        "/m1/",
+        data={"action": "solve", "nb_centres": "abc", "communes": ["C1", "C2"], "sites": ["S1", "S2"]},
+        headers={"X-Requested-With": "XMLHttpRequest", "Accept": "application/json"},
+    )
+    assert bad_p.status_code == 422
+    err_msg = bad_p.get_json()["error"]
+    assert "invalid literal" not in err_msg
+    assert "entier" in err_msg
+
+    # 2.4 : export_csv ne duplique pas charset=utf-8
+    csv_resp = client.post("/m1/export.csv", data={"export_data": json.dumps([{"commune": "Radès", "clinique": "S1", "population": 100, "distance": 1.2}])})
+    assert csv_resp.status_code == 200
+    assert csv_resp.headers["Content-Type"].lower().count("charset=utf-8") == 1
+
+    # 2.4 : data/communes.csv et data/sites_candidats.csv encodés en UTF-8 propre (Radès)
+    root = Path(__file__).resolve().parents[1]
+    communes_csv = (root / "data" / "communes.csv").read_text(encoding="utf-8")
+    sites_csv = (root / "data" / "sites_candidats.csv").read_text(encoding="utf-8")
+    assert "Radès" in communes_csv and "Rad?s" not in communes_csv
+    assert "Radès" in sites_csv and "Rad?s" not in sites_csv
+
+    # 2.1, 2.2, 2.3, 2.5, 4.1 : structure HTML, novalidate, regex pattern, aria-label, #resultats/#carte indépendants
+    html = client.get("/m1/").data.decode("utf-8")
+    assert html.count("data-csv-form novalidate") == 2
+    assert 'pattern="[A-Za-z0-9_\\-]+"' in html
+    assert 'aria-label="Rechercher une commune par nom ou identifiant"' in html
+    assert 'aria-label="Rechercher un site candidat par nom ou identifiant"' in html
+    assert 'aria-label="Fichier CSV des communes"' in html
+    assert 'aria-label="Fichier CSV des sites candidats"' in html
+    assert 'id="carte" data-wizard-panel="4"' in html
+    assert "gsap.min.js" in html
+
+    # Résultat POST : input recherche d'affectation a bien un aria-label
+    solved_html = client.post("/m1/", data={"action": "solve", "nb_centres": "1", "communes": ["C1", "C2"], "sites": ["S1", "S2"]}).data.decode("utf-8")
+    assert 'aria-label="Rechercher une commune dans les affectations"' in solved_html
+
+    # 2.2 : .m1 [hidden] dans m1.css et mobile 375px
+    css = (root / "static" / "css" / "m1.css").read_text(encoding="utf-8")
+    assert ".m1 [hidden]{display:none!important}" in css
+    assert ".m1-run-button{min-width:0;width:100%}" in css
+
+    # 4.2 : pas de document.write dans m1.js
+    js = (root / "static" / "js" / "m1.js").read_text(encoding="utf-8")
+    assert "document.write" not in js and "document.open" not in js
+    assert "syncPlotlyTheme" in js
+
+
+def test_m1_qa_solve_options_avancees_et_sensibilite(isolated_m1_data):
+    """Vérifie facteur_detour, budget_max, rayon_max, capacite_max et l'analyse de sensibilité."""
+    pytest.importorskip("gurobipy")
+    data = tiny_data()
+
+    base = solve(data, {"nb_centres": 1})
+    detour = solve(data, {"nb_centres": 1, "facteur_detour": 1.3})
+    assert detour["statut"] == "optimal"
+    assert detour["objectif"] == pytest.approx(base["objectif"] * 1.3)
+
+    # Budget trop faible pour ouvrir 2 cliniques (coûts 100k + 120k = 220k)
+    data["sites_candidats"][0]["cout_fixe"] = 100000
+    data["sites_candidats"][1]["cout_fixe"] = 120000
+    infaisable_budget = solve(data, {"nb_centres": 2, "budget_max": 150000})
+    assert infaisable_budget["statut"] == "infaisable"
+
+    # Rayon maximal trop strict -> infaisable
+    infaisable_rayon = solve(data, {"nb_centres": 1, "rayon_max": 0.1})
+    assert infaisable_rayon["statut"] == "infaisable"
+
+    # Capacité maximale insuffisante pour tout concentrer sur 1 clinique (pop totale = 600)
+    infaisable_cap = solve(data, {"nb_centres": 1, "capacite_max": 400})
+    assert infaisable_cap["statut"] == "infaisable"
+    faisable_cap = solve(data, {"nb_centres": 2, "capacite_max": 400})
+    assert faisable_cap["statut"] == "optimal"
+
+    # Route POST avec 2 sites candidats : vérifie sensibilité P=1..2 et tooltips carte sans '?'
+    client = app_client()
+    resp = client.post("/m1/", data={"action": "solve", "nb_centres": "1", "communes": ["C1", "C2"], "sites": ["S1", "S2"]})
+    assert resp.status_code == 200
+    html = resp.data.decode("utf-8")
+    assert 'id="resultats"' in html and 'id="carte"' in html
+    assert html.index('id="resultats"') < html.index('id="carte"')
+    assert html.index("</section>", html.index('id="resultats"')) < html.index('id="carte"')
+    assert "Analyse de sensibilit&eacute;" in html
+    assert "#4f46e5" in html
+
+    # Carte comparative sans '?' corrompu dans les tooltips
+    first = client.post("/m1/scenarios/solve", json={"nb_centres": 1, "commune_ids": ["C1", "C2"], "site_ids": ["S1", "S2"]}).get_json()["scenario"]
+    mapped = client.post("/m1/scenarios/map", json={"scenarios": [{"id": "initial", "name": "Scénario initial", "is_final": True, "commune_ids": first["commune_ids"], "site_ids": first["site_ids"], "solution": first["result"]["solution"]}]}).get_json()
+    assert "Scénario initial ?" not in mapped["map_html"]
+    assert "Zone de desserte ?" not in mapped["map_html"]

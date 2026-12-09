@@ -123,6 +123,40 @@ def _number(value, label, *, positive=False, nonnegative=False, minimum=None, ma
     return number
 
 
+def _parse_nb_centres(raw_value) -> int:
+    """Valide que P est un entier >= 1 avec un message français explicite."""
+    text = "" if raw_value is None else str(raw_value).strip()
+    if not text:
+        raise ValueError("Le nombre de cliniques (P) doit être un entier supérieur ou égal à 1.")
+    try:
+        value = int(text)
+    except ValueError:
+        raise ValueError("Le nombre de cliniques (P) doit être un entier supérieur ou égal à 1.") from None
+    if value < 1:
+        raise ValueError("Le nombre de cliniques (P) doit être supérieur ou égal à 1.")
+    return value
+
+
+def _parse_optional_params(form) -> dict:
+    """Extrait les options avancées de modélisation RO si elles sont renseignées."""
+    extra: dict = {}
+    raw_budget = (form.get("budget_max") or "").strip()
+    if raw_budget:
+        extra["budget_max"] = _number(raw_budget, "le budget maximal (DT)", nonnegative=True)
+    raw_rayon = (form.get("rayon_max") or "").strip()
+    if raw_rayon:
+        extra["rayon_max"] = _number(raw_rayon, "le rayon maximal (km)", positive=True)
+    raw_cap = (form.get("capacite_max") or "").strip()
+    if raw_cap:
+        extra["capacite_max"] = _number(raw_cap, "la capacité maximale par clinique", positive=True)
+    raw_detour = (form.get("facteur_detour") or "").strip()
+    if raw_detour:
+        detour = _number(raw_detour, "le facteur de détour routier", minimum=1.0)
+        if detour != 1.0:
+            extra["facteur_detour"] = detour
+    return extra
+
+
 def _commune_from_form(form):
     return {"id": _valid_identifier(form.get("id")), "nom": (form.get("nom") or "").strip(),
             "x": _number(form.get("longitude"), "la longitude", minimum=-180, maximum=180),
@@ -133,7 +167,7 @@ def _commune_from_form(form):
 def _site_from_form(form):
     kind = (form.get("type") or "clinique").strip().lower()
     if kind != "clinique":
-        raise ValueError("Le module M1 accepte uniquement les sites de type clinique.")
+        raise ValueError("Seuls les sites de type clinique sont acceptés.")
     return {"id": _valid_identifier(form.get("id")), "nom": (form.get("nom") or "").strip(),
             "x": _number(form.get("longitude"), "la longitude", minimum=-180, maximum=180),
             "y": _number(form.get("latitude"), "la latitude", minimum=-90, maximum=90),
@@ -143,6 +177,7 @@ def _site_from_form(form):
 def _save_entity(rows, new_row, old_id, kind):
     if not new_row["nom"]:
         raise ValueError("Le nom est obligatoire.")
+    e = "e" if kind == "Commune" else ""
     old_id = (old_id or "").strip()
     if old_id:
         index = next((i for i, row in enumerate(rows) if str(row["id"]) == old_id), None)
@@ -151,11 +186,11 @@ def _save_entity(rows, new_row, old_id, kind):
         if any(i != index and str(row["id"]) == new_row["id"] for i, row in enumerate(rows)):
             raise ValueError("Cet identifiant est déjà utilisé.")
         rows[index] = new_row
-        return rows, f"{kind} {new_row['id']} modifié avec succès."
+        return rows, f"{kind} {new_row['id']} modifié{e} avec succès."
     if any(str(row["id"]) == new_row["id"] for row in rows):
         raise ValueError("Cet identifiant est déjà utilisé.")
     rows.append(new_row)
-    return rows, f"{kind} {new_row['id']} ajouté avec succès."
+    return rows, f"{kind} {new_row['id']} ajouté{e} avec succès."
 
 
 def _csv_records(upload, kind):
@@ -199,7 +234,7 @@ def _csv_records(upload, kind):
                 values["cout_fixe"] = _number(get(row, "cout_fixe", "cout", "cost", default="0"), "le coût fixe", nonnegative=True)
                 values["type"] = (get(row, "type", default="clinique") or "clinique").strip().lower()
                 if values["type"] != "clinique":
-                    raise ValueError("le type doit être clinique pour M1")
+                    raise ValueError("le type doit être clinique")
             rows.append(values)
         except ValueError as exc:
             raise ValueError(f"Ligne {line} : {exc}") from None
@@ -213,11 +248,14 @@ def _handle_management(action):
     if action in ("import_communes", "import_sites"):
         kind = "communes" if action == "import_communes" else "sites"
         rows = _csv_records(request.files.get("fichier_csv"), kind)
+        n = len(rows)
         if kind == "communes":
             _write_communes(rows)
-            return f"{len(rows)} communes importées."
+            pl = "s" if n > 1 else ""
+            return f"{n} commune{pl} importée{pl}."
         _write_sites(rows)
-        return f"{len(rows)} sites candidats cliniques importés. Les autres types de sites sont conserv?s."
+        pl = "s" if n > 1 else ""
+        return f"{n} site{pl} candidat{pl} clinique{pl} importé{pl}. Les autres types de sites sont conservés."
 
     data = _load_m1_data()
     if action == "save_commune":
@@ -229,9 +267,9 @@ def _handle_management(action):
         if len(rows) == len(data["communes"]):
             raise ValueError("Cette commune n'existe plus.")
         if not rows:
-            raise ValueError("La derni?re commune ne peut pas ?tre supprim?e.")
+            raise ValueError("La dernière commune ne peut pas être supprimée.")
         _write_communes(rows)
-        message = f"Commune {identifier} supprim?e."
+        message = f"Commune {identifier} supprimée."
     elif action == "save_site":
         rows, message = _save_entity(data["sites_candidats"], _site_from_form(request.form), request.form.get("old_id"), "Site candidat")
         _write_sites(rows)
@@ -241,11 +279,11 @@ def _handle_management(action):
         if len(rows) == len(data["sites_candidats"]):
             raise ValueError("Ce site candidat n'existe plus.")
         if not rows:
-            raise ValueError("Le dernier site candidat clinique ne peut pas ?tre supprim?.")
+            raise ValueError("Le dernier site candidat clinique ne peut pas être supprimé.")
         _write_sites(rows)
-        message = f"Site candidat {identifier} supprim?."
+        message = f"Site candidat {identifier} supprimé."
     else:
-        raise ValueError("Action M1 inconnue.")
+        raise ValueError("Action de gestion inconnue.")
     return message
 
 
@@ -259,9 +297,9 @@ def _make_map(communes, sites, solution=None):
     assignments = solution["affectations"] if solution else {}
     # Convention cartographique : couleur des communes = statut d'inclusion,
     # couleur des marqueurs = statut du site (candidat / clinique retenue).
-    commune_color = "#087f5b"
+    commune_color = "#4f46e5"
     excluded_color = "#aebbb4"
-    assignment_color = "#7357c8"
+    assignment_color = "#6366f1"
     sites_by_id = {_id(site): site for site in sites}
     for commune in communes:
         cid = _id(commune)
@@ -301,17 +339,17 @@ def _make_scenario_comparison_map(data, scenarios):
 
     points = [(float(row["y"]), float(row["x"])) for row in data["communes"] + data["sites_candidats"]]
     if not points:
-        raise ValueError("Aucune coordonnee n'est disponible pour la carte comparative.")
+        raise ValueError("Aucune coordonnée n'est disponible pour la carte comparative.")
     center = [sum(point[0] for point in points) / len(points), sum(point[1] for point in points) / len(points)]
     carte = folium.Map(location=center, zoom_start=10, tiles="OpenStreetMap", control_scale=True, prefer_canvas=True)
-    palette = ["#087f5b", "#7357c8", "#d97706", "#2563a6", "#bc4c79", "#548235", "#07839a", "#ac6d18"]
+    palette = ["#4f46e5", "#7357c8", "#d97706", "#2563a6", "#bc4c79", "#548235", "#07839a", "#ac6d18"]
     communes = {_id(row): row for row in data["communes"]}
     sites = {_id(row): row for row in data["sites_candidats"]}
     bounds = []
     final_index = next((index for index, item in enumerate(scenarios) if item.get("is_final")), 0)
 
     for index, scenario in enumerate(scenarios):
-        name = str(scenario.get("name") or f"Scenario {index + 1}")
+        name = str(scenario.get("name") or f"Scénario {index + 1}")
         color = palette[index % len(palette)]
         selected_communes = {str(value) for value in scenario.get("commune_ids", [])}
         selected_sites = {str(value) for value in scenario.get("site_ids", [])}
@@ -321,13 +359,13 @@ def _make_scenario_comparison_map(data, scenarios):
         assignments = solution.get("affectations") or {}
         if (not opened or not selected_communes.issubset(communes) or not selected_sites.issubset(sites)
                 or not set(opened).issubset(selected_sites) or set(assignments) != selected_communes):
-            raise ValueError(f"Le scenario {name} ne contient pas de solution cartographique coherente.")
+            raise ValueError(f"Le scénario {name} ne contient pas de solution cartographique cohérente.")
         if any(cid not in selected_communes or not isinstance(allocation, dict) or allocation.get("site_id") not in opened for cid, allocation in assignments.items()):
-            raise ValueError(f"Les affectations du scenario {name} sont invalides.")
+            raise ValueError(f"Les affectations du scénario {name} sont invalides.")
         if any(not isfinite(float(allocation.get("distance", -1))) or float(allocation.get("distance", -1)) < 0 for allocation in assignments.values()):
-            raise ValueError(f"Les distances du scenario {name} sont invalides.")
+            raise ValueError(f"Les distances du scénario {name} sont invalides.")
 
-        group = folium.FeatureGroup(name=f"{escape(name)} - {len(opened)} clinique(s)", show=index == final_index)
+        group = folium.FeatureGroup(name=f"{escape(name)} — {len(opened)} clinique(s)", show=index == final_index)
         served_radius = {sid: 0.0 for sid in opened}
         for cid in selected_communes:
             commune = communes[cid]
@@ -341,20 +379,20 @@ def _make_scenario_comparison_map(data, scenarios):
                 served_radius[sid] = max(served_radius[sid], distance * 1000)
                 site = sites[sid]
                 folium.PolyLine([[float(commune["y"]), float(commune["x"])], [float(site["y"]), float(site["x"])]],
-                                 color=color, weight=2.5, opacity=.7, tooltip=f"{escape(name)} ? {distance:.2f} km").add_to(group)
+                                color=color, weight=2.5, opacity=.7, tooltip=f"{escape(name)} — {distance:.2f} km").add_to(group)
             folium.CircleMarker([float(commune["y"]), float(commune["x"])], radius=radius, color=color,
-                                fill=True, fill_color=color, fill_opacity=.78, tooltip=f"{escape(name)} ? {escape(str(commune['nom']))}",
+                                fill=True, fill_color=color, fill_opacity=.78, tooltip=f"{escape(name)} — {escape(str(commune['nom']))}",
                                 popup=folium.Popup(popup, max_width=260)).add_to(group)
             bounds.append([float(commune["y"]), float(commune["x"])])
         for sid, site in opened.items():
             location = [float(site["y"]), float(site["x"])]
             folium.CircleMarker(location, radius=9, color=color, weight=3, fill=True, fill_color=color,
-                                fill_opacity=.95, tooltip=f"{escape(name)} ? Clinique retenue : {escape(str(site.get('nom') or sid))}",
-                                popup=folium.Popup(f"<b>{escape(str(site.get('nom') or sid))}</b><br>Scenario : {escape(name)}<br>ID : {escape(sid)}", max_width=260)).add_to(group)
+                                fill_opacity=.95, tooltip=f"{escape(name)} — Clinique retenue : {escape(str(site.get('nom') or sid))}",
+                                popup=folium.Popup(f"<b>{escape(str(site.get('nom') or sid))}</b><br>Scénario : {escape(name)}<br>ID : {escape(sid)}", max_width=260)).add_to(group)
             if served_radius[sid] > 0:
                 folium.Circle(location, radius=served_radius[sid], color=color, weight=1, opacity=.42,
                               fill=True, fill_color=color, fill_opacity=.035,
-                              tooltip=f"Zone de desserte ? {escape(name)}").add_to(group)
+                              tooltip=f"Zone de desserte — {escape(name)}").add_to(group)
             bounds.append(location)
         group.add_to(carte)
 
@@ -437,15 +475,116 @@ def _charts(distance_summary):
         return None
     figure = go.Figure(go.Bar(x=[band["label"] for band in bins], y=[band["count"] for band in bins],
                               text=[band["count"] for band in bins], textposition="outside",
-                              marker_color="#16866b", hovertemplate="%{x}<br>%{y} commune(s)<extra></extra>"))
-    figure.update_layout(template="plotly_white", height=390, margin=dict(l=55, r=25, t=20, b=65),
-                         xaxis_title="Distance g\u00e9od\u00e9sique en ligne droite (km)", yaxis_title="Nombre de communes",
-                         yaxis=dict(rangemode="tozero", dtick=1), bargap=.22,
-                         font=dict(family="Arial, sans-serif", color="#27483c"))
-    return figure.to_html(full_html=False, include_plotlyjs="cdn", config={"displayModeBar": False, "responsive": True})
+                              marker_color="#4f46e5", hovertemplate="%{x}<br>%{y} commune(s)<extra></extra>"))
+    figure.update_layout(
+        paper_bgcolor="rgba(0,0,0,0)",
+        plot_bgcolor="rgba(0,0,0,0)",
+        height=390,
+        margin=dict(l=55, r=25, t=24, b=65),
+        xaxis_title="Distance géodésique (km)",
+        yaxis_title="Nombre de communes",
+        xaxis=dict(gridcolor="rgba(148, 163, 184, 0.24)", zerolinecolor="rgba(148, 163, 184, 0.3)"),
+        yaxis=dict(rangemode="tozero", dtick=1, gridcolor="rgba(148, 163, 184, 0.24)", zerolinecolor="rgba(148, 163, 184, 0.3)"),
+        bargap=.22,
+        font=dict(family="Inter, system-ui, sans-serif", color="#475569"),
+    )
+    return figure.to_html(full_html=False, include_plotlyjs=False, config={"displayModeBar": False, "responsive": True})
 
 
-def _render(data=None, params=None, result=None, error=None, notice=None, selected_communes=None, selected_sites=None, manager_kind=None, manager_view=None, current_step=1):
+def _sensitivity_analysis(subset, base_params, base_result):
+    """Calcule la sensibilité distance moyenne / coût total pour P = 1..min(|sites|, 12)."""
+    if not base_result or getattr(solve, "__module__", "") != "modules.m1_cliniques":
+        return []
+    sites = subset.get("sites_candidats") or []
+    max_p = min(len(sites), 12)
+    if max_p < 2:
+        return []
+    rows = []
+    chosen_p = base_params.get("nb_centres")
+    for p_val in range(1, max_p + 1):
+        if p_val == chosen_p:
+            res = base_result
+        else:
+            p_params = {**base_params, "nb_centres": p_val}
+            try:
+                res = solve(subset, p_params)
+            except (ValueError, RuntimeError):
+                rows.append({"p": p_val, "faisable": False, "distance_moyenne": None, "cout_total": None})
+                continue
+        sol = res.get("solution") or {}
+        if res.get("statut") == "infaisable" or not sol.get("affectations"):
+            rows.append({"p": p_val, "faisable": False, "distance_moyenne": None, "cout_total": None})
+            continue
+        opened = sol.get("sites_ouverts") or []
+        costs = [float(s["cout_fixe"]) for s in opened if s.get("cout_fixe") not in (None, "")]
+        cost_total = sum(costs) if opened and len(costs) == len(opened) else None
+        rows.append({
+            "p": p_val,
+            "faisable": True,
+            "distance_moyenne": round(float(sol.get("distance_moyenne", 0.0)), 3),
+            "cout_total": cost_total,
+        })
+    return rows
+
+
+def _sensitivity_chart(rows):
+    feasible = [row for row in rows if row.get("faisable")]
+    if len(feasible) < 2:
+        return None
+    try:
+        import plotly.graph_objects as go
+        from plotly.subplots import make_subplots
+    except ImportError:
+        return None
+    has_costs = any(row.get("cout_total") is not None for row in feasible)
+    fig = make_subplots(specs=[[{"secondary_y": has_costs}]])
+    x_vals = [f"P={row['p']}" for row in feasible]
+    fig.add_trace(
+        go.Scatter(
+            x=x_vals,
+            y=[row["distance_moyenne"] for row in feasible],
+            mode="lines+markers",
+            name="Distance moyenne (km)",
+            line=dict(color="#4f46e5", width=3),
+            marker=dict(size=8, color="#4f46e5"),
+            hovertemplate="%{x}<br>Distance moy. : %{y:.2f} km<extra></extra>",
+        ),
+        secondary_y=False,
+    )
+    if has_costs:
+        fig.add_trace(
+            go.Scatter(
+                x=x_vals,
+                y=[row["cout_total"] for row in feasible],
+                mode="lines+markers",
+                name="Coût d'implantation (DT)",
+                line=dict(color="#d97706", width=2.5, dash="dot"),
+                marker=dict(size=7, color="#d97706"),
+                hovertemplate="%{x}<br>Coût : %{y:,.0f} DT<extra></extra>",
+            ),
+            secondary_y=True,
+        )
+        fig.update_yaxes(title_text="Coût total (DT)", secondary_y=True, showgrid=False)
+    fig.update_yaxes(
+        title_text="Distance moyenne pondérée (km)",
+        secondary_y=False,
+        rangemode="tozero",
+        gridcolor="rgba(148, 163, 184, 0.24)",
+        zerolinecolor="rgba(148, 163, 184, 0.3)",
+    )
+    fig.update_xaxes(title_text="Nombre de cliniques ouvertes (P)", gridcolor="rgba(148, 163, 184, 0.24)")
+    fig.update_layout(
+        paper_bgcolor="rgba(0,0,0,0)",
+        plot_bgcolor="rgba(0,0,0,0)",
+        height=360,
+        margin=dict(l=55, r=55 if has_costs else 25, t=30, b=55),
+        legend=dict(orientation="h", yanchor="bottom", y=1.02, xanchor="right", x=1),
+        font=dict(family="Inter, system-ui, sans-serif", color="#475569"),
+    )
+    return fig.to_html(full_html=False, include_plotlyjs=False, config={"displayModeBar": False, "responsive": True})
+
+
+def _render(data=None, params=None, result=None, error=None, notice=None, selected_communes=None, selected_sites=None, manager_kind=None, manager_view=None, current_step=1, sensitivity_rows=None):
     data = data or {"communes": [], "sites_candidats": []}
     communes, sites = data["communes"], data["sites_candidats"]
     selected_communes = set(selected_communes if selected_communes is not None else (_id(row) for row in communes))
@@ -458,6 +597,8 @@ def _render(data=None, params=None, result=None, error=None, notice=None, select
         error = error or "Folium n'est pas installé. Installez les dépendances de requirements.txt pour afficher la carte."
     distance_summary = _distance_summary(assignments)
     graph_html = _charts(distance_summary)
+    sensitivity_rows = sensitivity_rows or []
+    sensitivity_graph_html = _sensitivity_chart(sensitivity_rows)
     export_json = json.dumps([{key: row[key] for key in ("commune", "clinique", "population", "distance")} for row in assignments], ensure_ascii=False)
     communes_population = sum(float(row["population"]) for row in communes)
     site_costs = [float(site["cout_fixe"]) for site in sites if site.get("cout_fixe") not in (None, "")]
@@ -473,10 +614,14 @@ def _render(data=None, params=None, result=None, error=None, notice=None, select
                                 "cost_total": result_cost_total,
                                 "objective": result.get("objectif") if result else None}
     return render_template("m1_cliniques.html", communes=communes, sites=sites, params=params or {"nb_centres": 1}, result=result,
-                           error=error, notice=notice, carte_html=map_html, graph_html=graph_html, stats=stats,
-                           clinics=clinics, assignments=assignments, analysis=analysis, distance_summary=distance_summary, selected_communes=selected_communes,
-                           selected_sites=selected_sites, export_json=export_json, manager_kind=manager_kind,
-                           manager_view=manager_view, communes_population=communes_population, sites_cost_total=sites_cost_total, result_cost_total=result_cost_total, initial_scenario_metrics=initial_scenario_metrics, initial_scenario_assignments=assignments, current_step=current_step)
+                           error=error, notice=notice, carte_html=map_html, graph_html=graph_html,
+                           sensitivity_rows=sensitivity_rows, sensitivity_graph_html=sensitivity_graph_html,
+                           stats=stats, clinics=clinics, assignments=assignments, analysis=analysis, distance_summary=distance_summary,
+                           selected_communes=selected_communes, selected_sites=selected_sites, export_json=export_json,
+                           manager_kind=manager_kind, manager_view=manager_view, communes_population=communes_population,
+                           sites_cost_total=sites_cost_total, result_cost_total=result_cost_total,
+                           initial_scenario_metrics=initial_scenario_metrics, initial_scenario_assignments=assignments,
+                           current_step=current_step)
 
 
 @bp.route("/", methods=["GET", "POST"])
@@ -485,6 +630,7 @@ def page_m1():
     params = {"nb_centres": 1}
     selected_communes = selected_sites = None
     manager_kind = manager_view = None
+    sensitivity_rows = []
     current_step = 1
     try:
         data = _load_m1_data()
@@ -504,7 +650,7 @@ def page_m1():
                 current_step = 1
             current_step = min(3, max(1, current_step))
             try:
-                params["nb_centres"] = int(request.form.get("wizard_nb_centres", "1"))
+                params["nb_centres"] = _parse_nb_centres(request.form.get("wizard_nb_centres", "1"))
             except ValueError:
                 params["nb_centres"] = 1
             try:
@@ -530,14 +676,16 @@ def page_m1():
             selected_communes = set(request.form.getlist("communes"))
             selected_sites = set(request.form.getlist("sites"))
             try:
-                params["nb_centres"] = int(request.form.get("nb_centres", ""))
-                if not selected_communes: raise ValueError("S?lectionnez au moins une commune.")
-                if not selected_sites: raise ValueError("S?lectionnez au moins un site candidat.")
+                params["nb_centres"] = _parse_nb_centres(request.form.get("nb_centres", ""))
+                params.update(_parse_optional_params(request.form))
+                if not selected_communes: raise ValueError("Sélectionnez au moins une commune.")
+                if not selected_sites: raise ValueError("Sélectionnez au moins un site candidat.")
                 subset = {"communes": [row for row in data["communes"] if _id(row) in selected_communes],
                           "sites_candidats": [row for row in data["sites_candidats"] if _id(row) in selected_sites]}
                 if len(subset["communes"]) != len(selected_communes) or len(subset["sites_candidats"]) != len(selected_sites):
-                    raise ValueError("La s?lection contient des ?l?ments qui ne sont plus disponibles.")
+                    raise ValueError("La sélection contient des éléments qui ne sont plus disponibles.")
                 result = solve(subset, params)
+                sensitivity_rows = _sensitivity_analysis(subset, params, result)
                 current_step = 4
             except Exception as exc:
                 error = str(exc)
@@ -547,7 +695,8 @@ def page_m1():
     try:
         rendered = _render(data=data, params=params, result=result, error=error, notice=notice,
                            selected_communes=selected_communes, selected_sites=selected_sites,
-                           manager_kind=manager_kind, manager_view=manager_view, current_step=current_step)
+                           manager_kind=manager_kind, manager_view=manager_view, current_step=current_step,
+                           sensitivity_rows=sensitivity_rows)
     except Exception as exc:
         current_app.logger.exception("Erreur lors du rendu des résultats M1")
         if expects_json:
@@ -565,26 +714,26 @@ def page_m1():
 
 @bp.post("/scenarios/solve")
 def solve_scenario():
-    """Ex?cute le v?ritable solveur M1 pour un scenario de comparaison."""
+    """Exécute le véritable solveur P-Médian pour un scénario de comparaison."""
     payload = request.get_json(silent=True) or {}
     try:
         data = _load_m1_data()
         commune_ids = [str(value) for value in payload.get("commune_ids", [])]
         site_ids = [str(value) for value in payload.get("site_ids", [])]
         if not commune_ids or not site_ids:
-            raise ValueError("S?lectionnez au moins une commune et un site candidat.")
+            raise ValueError("Sélectionnez au moins une commune et un site candidat.")
         if len(set(commune_ids)) != len(commune_ids) or len(set(site_ids)) != len(site_ids):
-            raise ValueError("Les s?lections contiennent des identifiants en double.")
+            raise ValueError("Les sélections contiennent des identifiants en double.")
         communes_by_id = {_id(row): row for row in data["communes"]}
         sites_by_id = {_id(row): row for row in data["sites_candidats"]}
         if not set(commune_ids).issubset(communes_by_id) or not set(site_ids).issubset(sites_by_id):
-            raise ValueError("Une commune ou un site s?lectionn? n'est plus disponible.")
+            raise ValueError("Une commune ou un site sélectionné n'est plus disponible.")
         subset = {"communes": [communes_by_id[cid] for cid in commune_ids],
                   "sites_candidats": [sites_by_id[sid] for sid in site_ids]}
-        params = {"nb_centres": payload.get("nb_centres")}
+        params = {"nb_centres": _parse_nb_centres(payload.get("nb_centres"))}
         result = solve(subset, params)
         if result.get("statut") == "infaisable" or not result.get("solution", {}).get("affectations"):
-            raise ValueError("Le mod?le P-M?dian n'a pas trouv? de solution faisable pour ce scenario.")
+            raise ValueError("Le modèle P-Médian n'a pas trouvé de solution faisable pour ce scénario.")
         _, clinics, assignments, analysis = _result_context(subset, result)
         opened = result["solution"].get("sites_ouverts", [])
         costs = [float(site["cout_fixe"]) for site in opened if site.get("cout_fixe") not in (None, "")]
@@ -608,19 +757,19 @@ def solve_scenario():
     except (ValueError, TypeError) as exc:
         return jsonify(ok=False, error=str(exc)), 400
     except Exception as exc:
-        current_app.logger.exception("?chec du calcul d'un scenario de comparaison M1")
-        return jsonify(ok=False, error=f"Le solveur P-M?dian n'a pas pu calculer ce scenario : {exc}"), 500
+        current_app.logger.exception("Échec du calcul d'un scénario de comparaison")
+        return jsonify(ok=False, error=f"Le solveur P-Médian n'a pas pu calculer ce scénario : {exc}"), 500
 
 
 @bp.post("/scenarios/map")
 def scenario_comparison_map():
-    """Construit la carte Folium comparant les solutions r?ellement calcul?es."""
+    """Construit la carte Folium comparant les solutions réellement calculées."""
     payload = request.get_json(silent=True) or {}
     try:
         data = _load_m1_data()
         scenarios = payload.get("scenarios") or []
         if not scenarios:
-            raise ValueError("Aucun scenario calcul? ? afficher.")
+            raise ValueError("Aucun scénario calculé à afficher.")
         map_html = _make_scenario_comparison_map(data, scenarios)
         if "<iframe" not in map_html:
             raise ValueError("Folium n'a pas rendu la carte interactive.")
@@ -628,11 +777,11 @@ def scenario_comparison_map():
     except (ValueError, TypeError) as exc:
         return jsonify(ok=False, error=str(exc)), 400
     except ImportError:
-        current_app.logger.exception("Folium indisponible pour la carte de comparaison M1")
-        return jsonify(ok=False, error="La carte comparative est indisponible : Folium n'est pas install?."), 500
+        current_app.logger.exception("Folium indisponible pour la carte de comparaison")
+        return jsonify(ok=False, error="La carte comparative est indisponible : Folium n'est pas installé."), 500
     except Exception as exc:
-        current_app.logger.exception("?chec du rendu de la carte comparative M1")
-        return jsonify(ok=False, error=f"La carte comparative n'a pas pu ?tre rendue : {exc}"), 500
+        current_app.logger.exception("Échec du rendu de la carte comparative")
+        return jsonify(ok=False, error=f"La carte comparative n'a pas pu être rendue : {exc}"), 500
 
 
 @bp.post("/export.csv")
@@ -647,4 +796,4 @@ def export_csv():
     writer.writerow(["Commune", "Clinique affectée", "Population", "Distance (km)"])
     for row in rows:
         if isinstance(row, dict): writer.writerow([row.get(key, "") for key in ("commune", "clinique", "population", "distance")])
-    return Response("\ufeff" + stream.getvalue(), mimetype="text/csv; charset=utf-8", headers={"Content-Disposition": "attachment; filename=resultats_m1.csv"})
+    return Response("\ufeff" + stream.getvalue(), mimetype="text/csv", headers={"Content-Disposition": "attachment; filename=resultats_cliniques.csv"})

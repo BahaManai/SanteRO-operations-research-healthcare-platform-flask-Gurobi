@@ -642,6 +642,12 @@ body.mod-m1 .m1-dot.link,
 body.mod-m1 .m1-map-symbol-legend i.link-symbol { background: var(--accent); }
 body.mod-m1 .m1-map-symbol-legend i.clinic-symbol { border-color: var(--accent); background: var(--surface); }
 body.mod-m1 .m1-map-symbol-legend i.zone-symbol { border-color: var(--accent); background: rgba(var(--accent-rgb), .14); }
+body.mod-m1 .m1-advanced-options {
+    background: var(--surface-2);
+    border-color: var(--border);
+    color: var(--text);
+}
+body.mod-m1 .m1-advanced-options summary { color: var(--accent-ink); }
 
 /* ==========================================================================
    4. MODULE M2 (/m2/ — ORANGE) — STYLE M3 + CLAIR / SOMBRE

@@ -20,13 +20,28 @@ def _distance(a, b):
     return sqrt((x1-x2)**2 + (y1-y2)**2)
 
 
+def _optional_float(params: dict, key: str, label: str, *, minimum: float = 0.0, strict: bool = False) -> float | None:
+    raw = params.get(key)
+    if raw in (None, ""):
+        return None
+    try:
+        val = float(raw)
+    except (TypeError, ValueError):
+        raise ValueError(f"{label} doit être un nombre valide.") from None
+    if not (val < float("inf")) or (val <= minimum if strict else val < minimum):
+        comp = "strictement supérieur" if strict else "supérieur ou égal"
+        raise ValueError(f"{label} doit être {comp} à {minimum:g}.")
+    return val
+
+
 def solve(data: dict, params: dict) -> dict:
     """Résout un p-médian pondéré par population avec Gurobi.
 
     ``data`` contient ``communes`` et ``sites_candidats`` (listes de dictionnaires).
     Une matrice facultative ``distances`` peut être fournie sous forme
-    ``{id_commune: {id_site: distance}}``. Les coûts fixes ne font pas partie
-    de l'objectif p-médian et sont donc ignorés.
+    ``{id_commune: {id_site: distance}}``.
+    Paramètres optionnels dans ``params`` : ``facteur_detour`` (>= 1.0),
+    ``budget_max`` (>= 0), ``rayon_max`` (> 0), ``capacite_max`` (> 0).
     """
     start = perf_counter()
     communes = list(data.get("communes") or [])
@@ -45,7 +60,15 @@ def solve(data: dict, params: dict) -> dict:
     if p < 1:
         raise ValueError("Le nombre de cliniques doit être supérieur ou égal à 1.")
     if p > len(sites):
-        raise ValueError(f"Impossible d'ouvrir {p} cliniques : seulement {len(sites)} sites candidats sont disponibles.")
+        pluriel = "s" if len(sites) > 1 else ""
+        verbe = "sont disponibles" if len(sites) > 1 else "est disponible"
+        raise ValueError(f"Impossible d'ouvrir {p} cliniques : seulement {len(sites)} site{pluriel} candidat{pluriel} {verbe}.")
+
+    detour = _optional_float(params, "facteur_detour", "Le facteur de détour routier", minimum=1.0)
+    detour = 1.0 if detour is None else detour
+    budget_max = _optional_float(params, "budget_max", "Le budget maximal", minimum=0.0)
+    rayon_max = _optional_float(params, "rayon_max", "Le rayon maximal", minimum=0.0, strict=True)
+    capacite_max = _optional_float(params, "capacite_max", "La capacité maximale par clinique", minimum=0.0, strict=True)
     for c in communes:
         if not _identifier(c):
             raise ValueError("Chaque commune doit avoir un identifiant.")
@@ -62,6 +85,13 @@ def solve(data: dict, params: dict) -> dict:
             float(s["x"]); float(s["y"])
         except (KeyError, TypeError, ValueError):
             raise ValueError(f"Coordonnées manquantes ou invalides pour le site {_identifier(s)}.") from None
+        if s.get("cout_fixe") not in (None, ""):
+            try:
+                cost_val = float(s["cout_fixe"])
+            except (TypeError, ValueError):
+                raise ValueError(f"Coût fixe invalide pour le site {_identifier(s)}.") from None
+            if cost_val < 0 or not cost_val < float("inf"):
+                raise ValueError(f"Coût fixe invalide pour le site {_identifier(s)}.")
     for c in communes:
         try:
             float(c["x"]); float(c["y"])
@@ -79,7 +109,10 @@ def solve(data: dict, params: dict) -> dict:
         for s in sites:
             sid = _identifier(s)
             try:
-                d = float(supplied[cid][sid]) if cid in supplied and sid in supplied[cid] else _distance(c, s)
+                if cid in supplied and sid in supplied[cid]:
+                    d = float(supplied[cid][sid])
+                else:
+                    d = _distance(c, s) * detour
             except (TypeError, ValueError, KeyError):
                 raise ValueError(f"Distance invalide entre {cid} et {sid}.") from None
             if d < 0 or not d < float("inf"):
@@ -101,10 +134,23 @@ def solve(data: dict, params: dict) -> dict:
         for c in communes for sid in sids
     ), GRB.MINIMIZE)
     model.addConstr(gp.quicksum(opened[sid] for sid in sids) == p, name="nombre_cliniques")
+    if budget_max is not None:
+        model.addConstr(
+            gp.quicksum(float(s.get("cout_fixe") or 0) * opened[_identifier(s)] for s in sites) <= budget_max,
+            name="budget_max",
+        )
+    if capacite_max is not None:
+        for sid in sids:
+            model.addConstr(
+                gp.quicksum(float(c["population"]) * assigned[_identifier(c), sid] for c in communes) <= capacite_max * opened[sid],
+                name=f"capacite_{sid}",
+            )
     for i, cid in enumerate(cids):
         model.addConstr(gp.quicksum(assigned[cid, sid] for sid in sids) == 1, name=f"affectation_{i}")
         for j, sid in enumerate(sids):
             model.addConstr(assigned[cid, sid] <= opened[sid], name=f"site_ouvert_{i}_{j}")
+            if rayon_max is not None and distances[cid][sid] > rayon_max:
+                assigned[cid, sid].UB = 0.0
     model.optimize()
     elapsed = perf_counter() - start
     if model.Status == GRB.INFEASIBLE:
@@ -122,6 +168,7 @@ def solve(data: dict, params: dict) -> dict:
         cid = _identifier(c)
         sid = next(sid for sid in sids if assigned[cid, sid].X > .5)
         allocation[cid] = {"site_id": sid, "distance": distances[cid][sid], "population": float(c["population"])}
+    selected_costs = [float(s["cout_fixe"]) for s in selected if s.get("cout_fixe") not in (None, "")]
     return {"statut": status, "objectif": float(model.ObjVal), "solution": {
         "sites_ouverts": selected, "affectations": allocation,
         "distances": distances, "nb_centres": len(selected_ids),
@@ -129,4 +176,6 @@ def solve(data: dict, params: dict) -> dict:
         "nb_communes": len(communes),
         "distance_maximale": max((a["distance"] for a in allocation.values()), default=0.0),
         "distance_moyenne": sum(allocation[_identifier(c)]["distance"] * float(c["population"]) for c in communes) / max(1, sum(float(c["population"]) for c in communes)),
+        "cout_total_implantation": sum(selected_costs) if selected and len(selected_costs) == len(selected) else None,
+        "facteur_detour": detour,
     }, "temps": elapsed}
