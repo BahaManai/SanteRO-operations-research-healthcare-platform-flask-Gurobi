@@ -3,6 +3,8 @@
 import copy
 import csv
 import json
+import os
+import tempfile
 from datetime import datetime, timedelta
 from io import StringIO
 from json import JSONDecodeError
@@ -69,6 +71,11 @@ def _inject_m7_service_labels() -> dict:
 
 # Fichier de sauvegarde persistant ("Saved Data") de l'état réel de l'hôpital pour M7
 SAVED_HOSPITAL_PATH = Path(__file__).resolve().parent.parent / "modules" / "m7_hopital_saved.json"
+_DEFAULT_SAVED_HOSPITAL_PATH = SAVED_HOSPITAL_PATH
+TMP_SAVED_HOSPITAL_PATH = Path(tempfile.gettempdir()) / "m7_hopital_saved.json"
+_USING_TMP_FALLBACK = False
+_FALLBACK_SOURCE_PATH: Path | None = None
+_MEMORY_HOSPITAL_STATE: dict | None = None
 
 DEFAULT_SAVED_HOSPITAL = {
     "nom_etablissement": "Centre Hospitalier Régional",
@@ -479,32 +486,77 @@ EMPTY_HOSPITAL_STATE = {
 }
 
 
+def _effective_hospital_path() -> Path:
+    """Retourne le chemin de persistance adapté (sur Vercel, /tmp est inscriptible)."""
+    if os.environ.get("VERCEL") and SAVED_HOSPITAL_PATH == _DEFAULT_SAVED_HOSPITAL_PATH:
+        return TMP_SAVED_HOSPITAL_PATH
+    return SAVED_HOSPITAL_PATH
+
+
+def _read_hospital_file(path: Path) -> dict | None:
+    """Lit et normalise un fichier JSON d'état hospitalier s'il existe et est valide."""
+    if not path.exists():
+        return None
+    try:
+        content = json.loads(path.read_text(encoding="utf-8"))
+        if isinstance(content, dict) and isinstance(content.get("lits"), list):
+            content.setdefault("nom_etablissement", "")
+            content.setdefault("blocs", [])
+            content.setdefault("patients_attente_urgences", [])
+            content.setdefault("historique_urgences", [])
+            content.setdefault("patients_sortis", [])
+            content.setdefault("reservations_lits", [])
+            return content
+    except (JSONDecodeError, OSError):
+        pass
+    return None
+
+
 def load_saved_hospital() -> dict:
     """Charge les données sauvegardées de l'hôpital (ou démarre vierge sans données fictives en production)."""
-    if SAVED_HOSPITAL_PATH.exists():
-        try:
-            content = json.loads(SAVED_HOSPITAL_PATH.read_text(encoding="utf-8"))
-            if isinstance(content, dict) and isinstance(content.get("lits"), list):
-                content.setdefault("nom_etablissement", "")
-                content.setdefault("blocs", [])
-                content.setdefault("patients_attente_urgences", [])
-                content.setdefault("historique_urgences", [])
-                content.setdefault("patients_sortis", [])
-                content.setdefault("reservations_lits", [])
-                return content
-        except (JSONDecodeError, OSError):
-            pass
+    target = _effective_hospital_path()
+    content = _read_hospital_file(target)
+    if content is not None:
+        return content
+    if _USING_TMP_FALLBACK and (_FALLBACK_SOURCE_PATH == target or target == TMP_SAVED_HOSPITAL_PATH):
+        tmp_content = _read_hospital_file(TMP_SAVED_HOSPITAL_PATH)
+        if tmp_content is not None:
+            return tmp_content
+    if _MEMORY_HOSPITAL_STATE is not None and (
+        _FALLBACK_SOURCE_PATH == target or target == _DEFAULT_SAVED_HOSPITAL_PATH
+    ):
+        return copy.deepcopy(_MEMORY_HOSPITAL_STATE)
     fresh = copy.deepcopy(EMPTY_HOSPITAL_STATE)
     save_hospital_state(fresh)
     return fresh
 
 
 def save_hospital_state(state: dict) -> None:
-    """Sauvegarde sur disque l'état courant des blocs et lits de l'hôpital."""
+    """Sauvegarde sur disque l'état courant des blocs et lits de l'hôpital (avec repli /tmp et mémoire)."""
+    global _USING_TMP_FALLBACK, _FALLBACK_SOURCE_PATH, _MEMORY_HOSPITAL_STATE
     state["derniere_mise_a_jour"] = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
-    SAVED_HOSPITAL_PATH.write_text(
-        json.dumps(state, ensure_ascii=False, indent=2), encoding="utf-8"
-    )
+    payload = json.dumps(state, ensure_ascii=False, indent=2)
+    target = _effective_hospital_path()
+    try:
+        target.parent.mkdir(parents=True, exist_ok=True)
+        target.write_text(payload, encoding="utf-8")
+        _MEMORY_HOSPITAL_STATE = None
+        _USING_TMP_FALLBACK = target == TMP_SAVED_HOSPITAL_PATH
+        _FALLBACK_SOURCE_PATH = target if _USING_TMP_FALLBACK else None
+        return
+    except OSError:
+        pass
+
+    try:
+        TMP_SAVED_HOSPITAL_PATH.parent.mkdir(parents=True, exist_ok=True)
+        TMP_SAVED_HOSPITAL_PATH.write_text(payload, encoding="utf-8")
+        _MEMORY_HOSPITAL_STATE = None
+        _USING_TMP_FALLBACK = True
+        _FALLBACK_SOURCE_PATH = target
+    except OSError:
+        _USING_TMP_FALLBACK = True
+        _FALLBACK_SOURCE_PATH = target
+        _MEMORY_HOSPITAL_STATE = copy.deepcopy(state)
 
 
 def summarize_saved_hospital(state: dict) -> dict:
@@ -1799,8 +1851,17 @@ def modifier_etat_lit_sauvegarde():
 @bp.route("/hopital/reinitialiser", methods=["POST"])
 def reinitialiser_hopital_sauvegarde():
     """Charge l'infrastructure hospitalière de démonstration par défaut."""
-    if SAVED_HOSPITAL_PATH.exists():
-        SAVED_HOSPITAL_PATH.unlink(missing_ok=True)
+    global _USING_TMP_FALLBACK, _FALLBACK_SOURCE_PATH, _MEMORY_HOSPITAL_STATE
+    target = _effective_hospital_path()
+    for path in (target, TMP_SAVED_HOSPITAL_PATH) if _USING_TMP_FALLBACK else (target,):
+        try:
+            if path.exists():
+                path.unlink(missing_ok=True)
+        except OSError:
+            pass
+    _USING_TMP_FALLBACK = False
+    _FALLBACK_SOURCE_PATH = None
+    _MEMORY_HOSPITAL_STATE = None
     fresh = copy.deepcopy(DEFAULT_SAVED_HOSPITAL)
     fresh["is_demo_data"] = True
     save_hospital_state(fresh)
