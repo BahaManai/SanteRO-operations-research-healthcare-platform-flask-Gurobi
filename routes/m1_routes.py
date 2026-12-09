@@ -451,11 +451,17 @@ def _render(data=None, params=None, result=None, error=None, notice=None, select
     selected_communes = set(selected_communes if selected_communes is not None else (_id(row) for row in communes))
     selected_sites = set(selected_sites if selected_sites is not None else (_id(row) for row in sites))
     stats, clinics, assignments, analysis = _result_context(data, result)
+    map_error = None
     try:
         map_html = _make_map(communes, sites, result["solution"] if result and result.get("statut") != "infaisable" else None) if communes and sites else None
     except ImportError:
         map_html = None
-        error = error or "Folium n'est pas installé. Installez les dépendances de requirements.txt pour afficher la carte."
+        map_error = "Folium n'est pas disponible dans l'environnement Python actif. Les r?sultats num?riques restent affich?s."
+        current_app.logger.exception("Folium indisponible lors du rendu de la carte M1")
+    except Exception as exc:
+        map_html = None
+        map_error = "La carte n'a pas pu ?tre g?n?r?e. Les r?sultats num?riques restent affich?s."
+        current_app.logger.exception("?chec de g?n?ration de la carte M1: %s", exc)
     distance_summary = _distance_summary(assignments)
     graph_html = _charts(distance_summary)
     export_json = json.dumps([{key: row[key] for key in ("commune", "clinique", "population", "distance")} for row in assignments], ensure_ascii=False)
@@ -464,25 +470,31 @@ def _render(data=None, params=None, result=None, error=None, notice=None, select
     sites_cost_total = sum(site_costs) if len(site_costs) == len(sites) and sites else None
     opened_sites = result.get("solution", {}).get("sites_ouverts", []) if result else []
     opened_costs = [float(site["cout_fixe"]) for site in opened_sites if site.get("cout_fixe") not in (None, "")]
-    result_cost_total = sum(opened_costs) if opened_sites and len(opened_costs) == len(opened_sites) else None
+    result_cost_total = sum(opened_costs) if opened_sites and len(opened_costs) == len(opened_sites) else (0.0 if result and result.get("statut") == "infaisable" else None)
+    budget = float((params or {}).get("budget", result.get("solution", {}).get("budget", 0) if result else 0) or 0)
+    remaining_budget = max(0.0, budget - result_cost_total) if result_cost_total is not None else None
+    budget_used_percent = (100 * result_cost_total / budget) if budget > 0 and result_cost_total is not None else (0.0 if result_cost_total == 0 else None)
     initial_scenario_metrics = {"clinics": result.get("solution", {}).get("nb_centres") if result else None,
                                 "covered": len(assignments),
                                 "population": analysis["population"] if analysis else None,
-                                "weighted_distance": analysis["mean_distance"] if analysis else None,
+                                "weighted_distance": (result.get("analyse_multicritere") or {}).get("distance_ponderee") if result else None,
                                 "max_distance": max((row["distance"] for row in assignments), default=None),
-                                "cost_total": result_cost_total,
+                                "cost_total": result_cost_total, "budget": budget,
+                                "budget_remaining": remaining_budget,
+                                "d_ref": (result.get("analyse_multicritere") or {}).get("d_ref") if result else None,
+                                "c_ref": (result.get("analyse_multicritere") or {}).get("c_ref") if result else None,
                                 "objective": result.get("objectif") if result else None}
     return render_template("m1_cliniques.html", communes=communes, sites=sites, params=params or {"nb_centres": 1}, result=result,
-                           error=error, notice=notice, carte_html=map_html, graph_html=graph_html, stats=stats,
+                           error=error, notice=notice, carte_html=map_html, map_error=map_error, graph_html=graph_html, stats=stats,
                            clinics=clinics, assignments=assignments, analysis=analysis, distance_summary=distance_summary, selected_communes=selected_communes,
                            selected_sites=selected_sites, export_json=export_json, manager_kind=manager_kind,
-                           manager_view=manager_view, communes_population=communes_population, sites_cost_total=sites_cost_total, result_cost_total=result_cost_total, initial_scenario_metrics=initial_scenario_metrics, initial_scenario_assignments=assignments, current_step=current_step)
+                           manager_view=manager_view, communes_population=communes_population, sites_cost_total=sites_cost_total, result_cost_total=result_cost_total, budget=budget, remaining_budget=remaining_budget, budget_used_percent=budget_used_percent, initial_scenario_metrics=initial_scenario_metrics, initial_scenario_assignments=assignments, current_step=current_step)
 
 
 @bp.route("/", methods=["GET", "POST"])
 def page_m1():
     data, error, result, notice = None, None, None, None
-    params = {"nb_centres": 1}
+    params = {"nb_centres": 1, "budget": ""}
     selected_communes = selected_sites = None
     manager_kind = manager_view = None
     current_step = 1
@@ -505,6 +517,7 @@ def page_m1():
             current_step = min(3, max(1, current_step))
             try:
                 params["nb_centres"] = int(request.form.get("wizard_nb_centres", "1"))
+                params["budget"] = request.form.get("wizard_budget", "")
             except ValueError:
                 params["nb_centres"] = 1
             try:
@@ -531,6 +544,7 @@ def page_m1():
             selected_sites = set(request.form.getlist("sites"))
             try:
                 params["nb_centres"] = int(request.form.get("nb_centres", ""))
+                params["budget"] = _number(request.form.get("budget"), "le budget total", nonnegative=True)
                 if not selected_communes: raise ValueError("S?lectionnez au moins une commune.")
                 if not selected_sites: raise ValueError("S?lectionnez au moins un site candidat.")
                 subset = {"communes": [row for row in data["communes"] if _id(row) in selected_communes],
@@ -557,10 +571,10 @@ def page_m1():
         if error or result is None:
             return jsonify(ok=False, error=error or "Le calcul n'a pas retourné de résultat.", step=current_step), 422
         has_result_panel = 'id="resultats"' in rendered
-        has_interactive_map = 'id="carte"' in rendered and "<iframe" in rendered
-        if not has_result_panel or not has_interactive_map:
-            return jsonify(ok=False, error="Le calcul est terminé, mais la carte ou les résultats n'ont pas pu être rendus. Vérifiez Folium et les coordonnées des données.", step=3), 500
-        return jsonify(ok=True, step=4, result={"statut": result.get("statut"), "objectif": result.get("objectif"), "temps": result.get("temps")}, html=rendered)
+        if not has_result_panel:
+            current_app.logger.error("M1: panneau des r?sultats absent apr?s optimisation (statut=%s)", result.get("statut"))
+            return jsonify(ok=False, error="Le solveur a termin?, mais le panneau des r?sultats n'a pas pu ?tre rendu.", step=3), 500
+        return jsonify(ok=True, step=4, result={"statut": result.get("statut"), "objectif": result.get("objectif"), "analyse_multicritere": result.get("analyse_multicritere"), "temps": result.get("temps")}, html=rendered)
     return rendered
 
 @bp.post("/scenarios/solve")
@@ -581,7 +595,8 @@ def solve_scenario():
             raise ValueError("Une commune ou un site s?lectionn? n'est plus disponible.")
         subset = {"communes": [communes_by_id[cid] for cid in commune_ids],
                   "sites_candidats": [sites_by_id[sid] for sid in site_ids]}
-        params = {"nb_centres": payload.get("nb_centres")}
+        params = {"nb_centres": payload.get("nb_centres"), "budget": payload.get("budget"),
+                  "d_ref": payload.get("d_ref"), "c_ref": payload.get("c_ref")}
         result = solve(subset, params)
         if result.get("statut") == "infaisable" or not result.get("solution", {}).get("affectations"):
             raise ValueError("Le mod?le P-M?dian n'a pas trouv? de solution faisable pour ce scenario.")
@@ -590,21 +605,25 @@ def solve_scenario():
         costs = [float(site["cout_fixe"]) for site in opened if site.get("cout_fixe") not in (None, "")]
         cost_total = sum(costs) if opened and len(costs) == len(opened) else None
         solution = result["solution"]
+        criteria = result.get("analyse_multicritere") or {}
         scenario_result = {
-            "statut": result["statut"], "objectif": result.get("objectif"), "temps": result.get("temps"),
+            "statut": result["statut"], "objectif": result.get("objectif"), "analyse_multicritere": criteria, "temps": result.get("temps"),
             "solution": {"sites_ouverts": opened, "affectations": solution["affectations"],
                          "nb_centres": solution.get("nb_centres"), "nb_communes": solution.get("nb_communes"),
                          "population_totale": solution.get("population_totale"),
                          "distance_moyenne": solution.get("distance_moyenne"),
                          "distance_maximale": solution.get("distance_maximale")},
             "metrics": {"clinics": solution.get("nb_centres"), "covered": len(assignments),
-                        "population": analysis["population"], "weighted_distance": analysis["mean_distance"],
+                        "population": analysis["population"], "weighted_distance": criteria.get("distance_ponderee"),
                         "max_distance": max((row["distance"] for row in assignments), default=None),
-                        "cost_total": cost_total, "objective": result.get("objectif")},
+                        "distance_ponderee": criteria.get("distance_ponderee"),
+                        "d_ref": criteria.get("d_ref"), "c_ref": criteria.get("c_ref"),
+                        "cost_total": cost_total, "budget": float(params["budget"]), "budget_remaining": float(params["budget"]) - cost_total, "objective": result.get("objectif")},
             "assignments": assignments,
         }
         return jsonify(ok=True, scenario={"result": scenario_result, "commune_ids": commune_ids, "site_ids": site_ids,
-                                           "nb_centres": int(params["nb_centres"])})
+                                           "nb_centres": int(params["nb_centres"]), "budget": float(params["budget"]),
+                                           "d_ref": criteria["d_ref"], "c_ref": criteria["c_ref"]})
     except (ValueError, TypeError) as exc:
         return jsonify(ok=False, error=str(exc)), 400
     except Exception as exc:

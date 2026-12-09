@@ -163,9 +163,8 @@
             if (!response.ok || !payload.ok) throw new Error(payload.error || 'Le calcul a échoué. Vérifiez les paramètres puis réessayez.');
             const resultDocument = new DOMParser().parseFromString(payload.html || '', 'text/html');
             const resultStep = resultDocument.querySelector('#resultats[data-wizard-panel="4"]');
-            const map = resultDocument.querySelector('#carte');
-            if (payload.step !== 4 || !resultStep || !map?.querySelector('iframe')) {
-              throw new Error('La réponse du serveur ne contient pas les résultats et la carte interactive attendus. Vérifiez les coordonnées et la configuration cartographique.');
+            if (payload.step !== 4 || !resultStep) {
+              throw new Error('La r?ponse du serveur ne contient pas le panneau des r?sultats.');
             }
             document.open();
             document.write(payload.html);
@@ -185,6 +184,7 @@
       };
       state('wizard_step', [String(Math.min(currentStep, 3))]);
       state('wizard_nb_centres', [p?.value || '1']);
+      state('wizard_budget', [q('[name="budget"]')?.value || '']);
       state('wizard_communes', qa('[data-selection-checkbox="communes"]:checked').map(box => box.value));
       state('wizard_sites', qa('[data-selection-checkbox="sites"]:checked').map(box => box.value));
     }, true);
@@ -223,9 +223,11 @@
     }
     const metricLabels = [
       ['clinics', 'Cliniques implant\u00e9es'], ['covered', 'Communes couvertes'],
-      ['population', 'Population desservie'], ['weighted_distance', 'Distance moyenne pond\u00e9r\u00e9e (km)'],
+      ['population', 'Population desservie'], ['weighted_distance', 'Distance pond\u00e9r\u00e9e totale (habitants x km)'],
       ['max_distance', 'Distance maximale (km)'], ['cost_total', "Co\u00fbt total d'implantation (DT)"],
-      ['objective', 'Fonction objectif (habitants x km)']
+      ['d_ref', 'D_ref commun (habitants x km)'], ['c_ref', 'C_ref commun (DT)'],
+      ['budget', 'Budget disponible (DT)'], ['budget_remaining', 'Budget restant (DT)'],
+      ['objective', 'Score final Z (sans unit\u00e9)']
     ];
     const formatMetric = value => typeof value === 'number' && Number.isFinite(value)
       ? new Intl.NumberFormat('fr-TN', {maximumFractionDigits: 2}).format(value)
@@ -245,6 +247,7 @@
       q('[data-scenario-form-title]', scenarioDialog).textContent = 'Cr\u00e9er un sc\u00e9nario';
       saveButton.textContent = 'Calculer le sc\u00e9nario';
       q('[name="scenario_p"]', editorForm).value = scenarios[0]?.nb_centres || 1;
+      q('[name="scenario_budget"]', editorForm).value = scenarios[0]?.budget ?? scenarios[0]?.result?.solution?.budget ?? 0;
       qa('[data-scenario-commune]', editorForm).forEach(box => { box.checked = scenarios[0]?.commune_ids?.includes(box.value) || false; });
       qa('[data-scenario-site]', editorForm).forEach(box => { box.checked = scenarios[0]?.site_ids?.includes(box.value) || false; });
       scenarioError.hidden = true;
@@ -293,7 +296,7 @@
       comparisonChart.replaceChildren();
       const objectiveValues = scenarios.map(item => item.metrics?.objective);
       if (!objectiveValues.length || objectiveValues.some(value => typeof value !== 'number' || !Number.isFinite(value))) {
-        comparisonChart.textContent = 'La fonction objectif n\u2019est pas disponible pour tous les sc\u00e9narios.';
+        comparisonChart.textContent = 'Le score final Z n\u2019est pas disponible pour tous les sc\u00e9narios.';
         return;
       }
       const maximum = Math.max(...objectiveValues, 0);
@@ -350,6 +353,7 @@
       saveButton.textContent = 'Recalculer le sc\u00e9nario';
       q('[name="scenario_name"]', editorForm).value = scenario.name;
       q('[name="scenario_p"]', editorForm).value = scenario.nb_centres;
+      q('[name="scenario_budget"]', editorForm).value = scenario.budget ?? scenario.result?.solution?.budget ?? 0;
       qa('[data-scenario-commune]', editorForm).forEach(box => { box.checked = scenario.commune_ids.includes(box.value); });
       qa('[data-scenario-site]', editorForm).forEach(box => { box.checked = scenario.site_ids.includes(box.value); });
       scenarioError.hidden = true;
@@ -378,7 +382,8 @@
       const communeIds = qa('[data-scenario-commune]:checked', editorForm).map(box => box.value);
       const siteIds = qa('[data-scenario-site]:checked', editorForm).map(box => box.value);
       const pValue = Number(q('[name="scenario_p"]', editorForm).value);
-      if (!communeIds.length || !siteIds.length || !Number.isInteger(pValue) || pValue < 1 || pValue > siteIds.length) {
+      const budgetValue = Number(q('[name="scenario_budget"]', editorForm).value);
+      if (!communeIds.length || !siteIds.length || !Number.isInteger(pValue) || pValue < 1 || pValue > siteIds.length || !Number.isFinite(budgetValue) || budgetValue < 0) {
         scenarioError.textContent = 'Selectionnez des communes et sites; P doit etre compris entre 1 et le nombre de sites selectionnes.';
         scenarioError.hidden = false; return;
       }
@@ -387,12 +392,13 @@
       loading.hidden = false; saveButton.disabled = true;
       void (async () => {
         try {
-          const payload = await requestJson(scenarioEndpoint, {name, nb_centres: pValue, commune_ids: communeIds, site_ids: siteIds});
+          const initialCriteria = scenarios.find(item => item.is_initial)?.result?.analyse_multicritere;
+          const payload = await requestJson(scenarioEndpoint, {name, nb_centres: pValue, budget: budgetValue, d_ref: initialCriteria?.d_ref, c_ref: initialCriteria?.c_ref, commune_ids: communeIds, site_ids: siteIds});
           const solved = payload.scenario;
           const old = editingScenarioId && scenarios.find(item => item.id === editingScenarioId);
           const scenario = {id: editingScenarioId || `scenario-${crypto.randomUUID?.() || Date.now()}`, name, is_initial: false,
-            commune_ids: solved.commune_ids, site_ids: solved.site_ids, nb_centres: solved.nb_centres,
-            result: solved.result, metrics: solved.result.metrics, assignments: solved.result.assignments};
+            commune_ids: solved.commune_ids, site_ids: solved.site_ids, nb_centres: solved.nb_centres, budget: solved.budget,
+            d_ref: solved.d_ref, c_ref: solved.c_ref, result: solved.result, metrics: solved.result.metrics, assignments: solved.result.assignments};
           if (old) scenarios[scenarios.findIndex(item => item.id === old.id)] = scenario;
           else scenarios.push(scenario);
           editingScenarioId = null; resetEditor(); renderComparison();
