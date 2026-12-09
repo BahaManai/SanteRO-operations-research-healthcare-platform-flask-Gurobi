@@ -388,6 +388,36 @@ body.mod-m1 .m1-kpi > span { color: var(--muted); }
 body.mod-m1 .m1-kpi > strong { color: var(--accent-ink); }
 body.mod-m1 .m1-kpi strong small,
 body.mod-m1 .m1-kpi > small { color: var(--muted); }
+body.mod-m1 .m1-multicriteria-kpis .m1-kpi-score {
+    background: linear-gradient(145deg, var(--accent-soft), var(--surface-2) 82%);
+    border-color: rgba(var(--accent-rgb), .38);
+}
+body.mod-m1 .m1-multicriteria-kpis .m1-kpi-score > strong { color: var(--accent); }
+body.mod-m1 .m1-multicriteria-details {
+    background: var(--surface-2);
+    border-color: var(--border);
+}
+body.mod-m1 .m1-multicriteria-details > summary { color: var(--text); }
+body.mod-m1 .m1-multicriteria-details > summary::after {
+    background: var(--accent-soft);
+    color: var(--accent-ink);
+}
+body.mod-m1 .m1-multicriteria-details[open] > summary { border-bottom-color: var(--border); }
+body.mod-m1 .m1-multicriteria-weights > strong,
+body.mod-m1 .m1-multicriteria-extra strong { color: var(--text); }
+body.mod-m1 .m1-multicriteria-weights > span {
+    background: var(--accent-soft);
+    border-color: rgba(var(--accent-rgb), .32);
+    color: var(--accent-ink);
+}
+body.mod-m1 .m1-multicriteria-detail-grid { background: var(--surface); }
+body.mod-m1 .m1-multicriteria-formula {
+    background: var(--surface-3);
+    border-color: var(--border);
+}
+body.mod-m1 .m1-multicriteria-formula > span,
+body.mod-m1 .m1-multicriteria-extra { color: var(--muted); }
+body.mod-m1 .m1-multicriteria-formula code { color: var(--accent-ink); }
 
 body.mod-m1 :is(
     .m1-clinic, .m1-clinic-result, .m1-manage-launch, .m1-selection-recap > div,
