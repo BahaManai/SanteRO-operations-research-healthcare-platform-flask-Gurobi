@@ -306,7 +306,7 @@ def test_m2_relais_vers_m3(tmp_path, monkeypatch):
     resp_m3_get = client.get("/m3/?source=m2")
     assert resp_m3_get.status_code == 200
     html_m3_get = resp_m3_get.get_data(as_text=True)
-    assert "Relais M2 → M3 actif" in html_m3_get
+    assert "Relais Ambulances → Tournées actif" in html_m3_get
     assert "Base 2" in html_m3_get and "Base 3" in html_m3_get and "Base 5" in html_m3_get
     assert 'name="bases_source" value="m2"' in html_m3_get
     assert 'id="vitesse_kmh" name="vitesse_kmh" min="20" max="120" value="60"' in html_m3_get
@@ -329,7 +329,7 @@ def test_m2_relais_vers_m3(tmp_path, monkeypatch):
     )
     assert resp_m3_post.status_code == 200
     html_m3_post = resp_m3_post.get_data(as_text=True)
-    assert "Relais M2 → M3 actif" in html_m3_post
+    assert "Relais Ambulances → Tournées actif" in html_m3_post
     assert "Erreur pendant la résolution" not in html_m3_post
 
     # 4. Revenir aux bases par défaut tout en gardant le bouton d'import M2 disponible

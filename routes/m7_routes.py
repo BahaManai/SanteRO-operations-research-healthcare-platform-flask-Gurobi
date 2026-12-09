@@ -880,7 +880,7 @@ SCENARIO_PRESETS = {
     },
     "penurie": {
         "key": "penurie",
-        "title": "4. Pénurie personnel (M6) & respirateurs",
+        "title": "4. Pénurie personnel & respirateurs",
         "badge": "Réanimation",
         "description": "3 lits libres en Réanimation, mais seulement 10h d'infirmiers/jour et 1 respirateur disponible aux jours 1-2.",
         "horizon": 4,
@@ -2937,7 +2937,7 @@ def simuler_crise_what_if():
                 for d_k, val in by_day.items():
                     by_day[d_k] = max(1, round(float(val) * 0.6, 1))
         data_after["capacite_soins"] = caps
-        crisis_label = "Pénurie de personnel infirmier M6 (-40 % d'heures de soins disponibles)"
+        crisis_label = "Pénurie de personnel infirmier (-40 % d'heures de soins disponibles)"
     else:
         crisis_label = "Réoptimisation du scénario"
 

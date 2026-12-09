@@ -1,5 +1,7 @@
 """Tests de la charte visuelle unifiée (clair par défaut + sombre + couleur/logo/favicon par module)."""
 
+import re
+
 from app import create_app
 
 
@@ -89,3 +91,15 @@ def test_m1_aligne_sur_charte_unifiee_indigo():
     assert "body.mod-m1 .m1-panel {" in theme_css
     assert "body.mod-m1 .m1-btn {" in theme_css
     assert 'html[data-theme="dark"] body.mod-m1 .m1-btn' in theme_css
+
+
+def test_aucun_identifiant_module_m1_m8_visible():
+    client = create_app().test_client()
+    for url, _, _ in MODULES_ATTENDUS:
+        resp = client.get(url)
+        assert resp.status_code == 200
+        html = resp.get_data(as_text=True)
+        # Retirer <script> et <style> puis balises HTML pour ne tester que le texte visible (dont <title>)
+        sans_scripts = re.sub(r"<(script|style)\b[^>]*>.*?</\1>", " ", html, flags=re.IGNORECASE | re.DOTALL)
+        texte_visible = re.sub(r"<[^>]+>", " ", sans_scripts)
+        assert not re.search(r"\b(?:Module\s+)?M[1-8]\b", texte_visible), f"Identifiant M1-M8 trouvé sur {url}"

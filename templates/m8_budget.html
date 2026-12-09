@@ -1,6 +1,6 @@
 {% extends "base.html" %}
 
-{% block title %}M8 — Budget et achats de médicaments{% endblock %}
+{% block title %}Budget et achats de médicaments{% endblock %}
 
 {% macro nombre(v, d=2) -%}
 {%- if v is none or v == "" -%}—{%- else -%}{{ "{:,.{}f}".format(v|float, d).replace(",", " ") }}{%- endif -%}
@@ -383,7 +383,7 @@
 <header class="m8-hero">
     <div class="m8-hero-content">
         <div class="m8-hero-top">
-            <span class="m8-hero-tag"><i class="fa-solid fa-pills" aria-hidden="true"></i> Module M8 · Achats pharmaceutiques</span>
+            <span class="m8-hero-tag"><i class="fa-solid fa-pills" aria-hidden="true"></i> Achats pharmaceutiques</span>
             <span class="m8-hero-live"><i class="fa-solid fa-circle-check" aria-hidden="true"></i> Optimisation Gurobi (PLNE)</span>
         </div>
         <h1>Budget et achats de médicaments</h1>
@@ -408,7 +408,7 @@
     <span class="m8-onglet-texte">{{ libelle }}{% if etat %}<small class="m8-onglet-etat">{{ etat }}</small>{% endif %}</span>{{ badge|safe }}</button>
 {%- endmacro %}
 <div class="m8-layout">
-<nav class="m8-nav" aria-label="Sous-menu du module M8" data-mode="preparer">
+<nav class="m8-nav" aria-label="Sous-menu Budget et achats" data-mode="preparer">
     {# Deux modes séparés : on saisit (Préparer), puis on lit le plan (Résultats, disponible après « Résoudre »). #}
     {% set sol_crise = sol_nav and sol_nav.mode_automatique and sol_nav.mode_automatique.mode_retenu == 'demande_maximale' %}
     <div class="m8-mode" role="group" aria-label="Mode">
@@ -497,7 +497,7 @@
             <div class="m8-groupe">
                 <h3><i class="fa-solid fa-chart-line" aria-hidden="true"></i> Demande</h3>
                 {{ champ("facteur_demande", "Facteur de scénario", "1 = normal, 1.3 = épidémie…", step="0.05") }}
-                {{ champ("nb_patients_hospitalises", "Patients hospitalisés (sortie M7)", "Demande × patients / " ~ nb_patients_reference, step="1", placeholder="Optionnel") }}
+                {{ champ("nb_patients_hospitalises", "Patients hospitalisés (Gestion des lits)", "Demande × patients / " ~ nb_patients_reference, step="1", placeholder="Optionnel") }}
                 <div class="m8-field">
                     <label>Stock de sécurité (semaines) par priorité 1 → 5</label>
                     <div class="m8-semaines">

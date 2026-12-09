@@ -371,16 +371,16 @@ def _diagnostic_remplacement(plan, absence, candidat):
     try:
         verification = solve({}, contexte)
     except (ValueError, RuntimeError) as exc:
-        return incompatible(f"V\u00e9rification M6 impossible : {exc}")
+        return incompatible(f"V\u00e9rification impossible : {exc}")
     if not verification.get("solution"):
-        return incompatible("Une autre contrainte obligatoire du planning M6 rend ce remplacement impossible.")
+        return incompatible("Une autre contrainte obligatoire du planning rend ce remplacement impossible.")
     preference_penalite = 0.0
     for preference in contexte.get("preferences", []) or []:
         if (preference.get("infirmier") == identifiant and preference.get("jour") == jour
                 and preference.get("service") == service):
             if bool(preference.get("souhaite", True)) is False:
                 preference_penalite += float(preference.get("penalite", contexte.get("penalite_preferences", 10)))
-    return {"status": "compatible", "reason": "Toutes les contraintes obligatoires M6 sont respect\u00e9es.",
+    return {"status": "compatible", "reason": "Toutes les contraintes obligatoires sont respect\u00e9es.",
             "hours": heures_actuelles, "nights": nuits_actuelles,
             "contract": personne.get("contrat", ""), "objective": verification.get("objectif", 0),
             "preference_penalty": preference_penalite,
@@ -558,7 +558,7 @@ def _traiter_demande_echange(demandeur_action, formulaire):
             _evenement(demande, "rejected_system", demande["message"])
             _ecrire_echanges(contenu)
             return "rejected_system"
-        _evenement(demande, "accepted", "Le destinataire a accepté ; validation des contraintes M6 en cours.")
+        _evenement(demande, "accepted", "Le destinataire a accepté ; validation des contraintes en cours.")
         solution = plan["result"]["solution"]
         jours_a, jours_b = offer["requester_shift"]["day"], offer["recipient_shift"]["day"]
         svc_a, svc_b = offer["requester_shift"]["service"], offer["recipient_shift"]["service"]
@@ -596,7 +596,7 @@ def _traiter_demande_echange(demandeur_action, formulaire):
             })
         except RuntimeError as exc:
             demande["status"] = "rejected_system"
-            demande["message"] = f"La validation M6 n’a pas pu conclure dans le délai imparti ({exc}). Aucune affectation n’a été modifiée."
+            demande["message"] = f"La validation n’a pas pu conclure dans le délai imparti ({exc}). Aucune affectation n’a été modifiée."
             _evenement(demande, "rejected_system", demande["message"])
             _ecrire_echanges(contenu)
             return "rejected_system"
@@ -604,7 +604,7 @@ def _traiter_demande_echange(demandeur_action, formulaire):
             resultat_valide = {"statut": "infaisable", "detail": str(exc)}
         if resultat_valide.get("statut") not in {"optimal", "faisable"}:
             demande["status"] = "rejected_system"
-            demande["message"] = "Échange impossible : le planning échangé enfreint au moins une contrainte M6 (maximum de jours ou d’heures, indisponibilités, repos obligatoire après une nuit ou besoins minimums). Aucune affectation n’a été modifiée."
+            demande["message"] = "Échange impossible : le planning échangé enfreint au moins une contrainte (maximum de jours ou d’heures, indisponibilités, repos obligatoire après une nuit ou besoins minimums). Aucune affectation n’a été modifiée."
             _evenement(demande, "rejected_system", demande["message"])
             _ecrire_echanges(contenu)
             return "rejected_system"
@@ -862,7 +862,7 @@ def page_m6():
                           "modifie": "Les informations de l’infirmier ont été mises à jour."}
     messages_echange = {
         "created": "Demande envoyée au destinataire.",
-        "validated": "Échange accepté et validé par toutes les contraintes M6.",
+        "validated": "Échange accepté et validé par toutes les contraintes.",
         "declined": "Demande refusée.", "cancelled": "Demande annulée.",
         "rejected_system": "Échange rejeté par le contrôle automatique. Consultez la demande pour le motif.",
     }

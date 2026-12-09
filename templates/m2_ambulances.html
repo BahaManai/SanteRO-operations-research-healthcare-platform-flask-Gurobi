@@ -1,6 +1,6 @@
 {% extends "base.html" %}
 
-{% block title %}M2 — Emplacement des ambulances{% endblock %}
+{% block title %}Emplacement des ambulances{% endblock %}
 
 {# Petit raccourci : écrit 518000 sous la forme « 518 000 » #}
 {% macro nombre(valeur) %}{{ "{:,.0f}".format(valeur).replace(",", " ") }}{% endmacro %}
@@ -95,7 +95,7 @@
 
 {% block content %}
 <header class="m2-entete">
-    <h1>🚑 M2 — Emplacement des ambulances</h1>
+    <h1>Emplacement des ambulances</h1>
     <span class="m2-badge">Couverture maximale · PLNE · Gurobi</span>
     <p>Placer K ambulances pour couvrir le plus d'habitants possible en moins de R minutes.</p>
 </header>
@@ -249,12 +249,12 @@
     {% if resultat.solution.bases_ouvertes %}
     <div id="m2-relais-m3" class="m2-relay-box">
         <div class="m2-relay-text">
-            <strong>Relais M2 → M3 prêt :</strong>
+            <strong>Relais Ambulances → Tournées prêt :</strong>
             {{ resultat.solution.bases_ouvertes|length }} base{{ 's' if resultat.solution.bases_ouvertes|length > 1 }} ouverte{{ 's' if resultat.solution.bases_ouvertes|length > 1 }}
             (<strong>{{ resultat.solution.bases_ouvertes|join(", ") }}</strong> · vitesse {{ "%g"|format(vitesse) }} km/h) enregistrée{{ 's' if resultat.solution.bases_ouvertes|length > 1 }} pour la planification des tournées.
         </div>
         <a id="btn-envoyer-m3" href="{{ url_for('m3.page_m3', source='m2') }}" class="m2-bouton">
-            🚑 Envoyer les bases vers M3 (Tournées) →
+            🚑 Envoyer les bases vers Tournées d'ambulances →
         </a>
     </div>
     {% endif %}
@@ -361,7 +361,7 @@
         <button type="button" class="m2-secondaire" onclick="exporterJSON()">Exporter les bases ouvertes (JSON)</button>
         {% if resultat.solution.bases_ouvertes %}
         <a href="{{ url_for('m3.page_m3', source='m2') }}" class="m2-secondaire" style="text-decoration:none; display:inline-flex; align-items:center; gap:.35rem; border-color:#0d9488; color:#0f766e; font-weight:700;">
-            🚑 Utiliser ces bases dans M3 →
+            🚑 Utiliser ces bases dans Tournées d'ambulances →
         </a>
         {% endif %}
     </div>

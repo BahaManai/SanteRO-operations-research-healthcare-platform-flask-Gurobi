@@ -1,6 +1,6 @@
 {% extends "base.html" %}
 
-{% block title %}M3 — Tournées d'ambulances{% endblock %}
+{% block title %}Tournées d'ambulances{% endblock %}
 
 {% block extra_css %}
 <link rel="stylesheet" href="{{ url_for('static', filename='css/m3_style.css') }}">
@@ -9,7 +9,7 @@
 
 {% block content %}
 <div class="m3-page">
-<aside class="m3-quick-access" aria-label="Accès rapide aux sections M3">
+<aside class="m3-quick-access" aria-label="Accès rapide aux sections">
     <span class="m3-quick-title">ACCÈS RAPIDE</span>
     <a href="#m3-entrees" data-quick-target="m3-entrees"><i>01</i><span>Entrées</span></a>
     <a href="#m3-resolution" data-quick-target="m3-resolution"><i>02</i><span>Résolution</span></a>
@@ -19,8 +19,8 @@
 </aside>
 <header class="m3-hero">
     <div class="m3-hero-copy">
-        <span class="m3-hero-badge"><i></i>M3 · CENTRE DE RÉGULATION</span>
-        <h1>M3 — Tournées <span>d’ambulances</span></h1>
+        <span class="m3-hero-badge"><i></i>CENTRE DE RÉGULATION</span>
+        <h1>Tournées <span>d’ambulances</span></h1>
 <p class="m3-intro">
     Chaque ambulance part de sa base, prend en charge un patient, le dépose à l'hôpital choisi par le solveur
     (lits libres limités), puis repart vers le patient suivant ou rentre à la base. Les urgences sont servies en priorité
@@ -37,35 +37,35 @@
         {% if bases_source == 'm2' and relais_m2 %}
         <div id="m3-relais-m2-banner" class="m3-relay-banner is-active">
             <div>
-                <strong>🔗 Relais M2 → M3 actif :</strong>
-                {{ relais_m2.bases|length }} base{{ 's' if relais_m2.bases|length > 1 }} chargée{{ 's' if relais_m2.bases|length > 1 }} depuis M2
+                <strong>🔗 Relais Ambulances → Tournées actif :</strong>
+                {{ relais_m2.bases|length }} base{{ 's' if relais_m2.bases|length > 1 }} chargée{{ 's' if relais_m2.bases|length > 1 }} depuis Emplacement des ambulances
                 (<strong>{% for b in relais_m2.bases %}Base {{ b.id }}{% if not loop.last %}, {% endif %}{% endfor %}</strong>
                 · vitesse {{ "%g"|format(relais_m2.vitesse_kmh) }} km/h
-                {% if relais_m2.taux_couverture is defined %}· couverture M2 : {{ "%.1f"|format(relais_m2.taux_couverture) }} %{% endif %}).
+                {% if relais_m2.taux_couverture is defined %}· couverture : {{ "%.1f"|format(relais_m2.taux_couverture) }} %{% endif %}).
             </div>
             <div style="display:flex; gap:.5rem; flex-wrap:wrap;">
-                <a href="{{ url_for('m2.page_m2') }}" class="m3-btn secondaire" style="text-decoration:none; padding:.4rem .8rem; font-size:.82rem;">← Modifier dans M2</a>
+                <a href="{{ url_for('m2.page_m2') }}" class="m3-btn secondaire" style="text-decoration:none; padding:.4rem .8rem; font-size:.82rem;">← Modifier les bases</a>
                 <a href="{{ url_for('m3.page_m3', source='defaut') }}" class="m3-btn secondaire" style="text-decoration:none; padding:.4rem .8rem; font-size:.82rem;">Revenir aux bases par défaut</a>
             </div>
         </div>
         {% elif relais_m2 %}
         <div id="m3-relais-m2-banner" class="m3-relay-banner is-available">
             <div>
-                <strong>🔗 Bases calculées dans M2 disponibles :</strong>
+                <strong>🔗 Bases calculées dans Emplacement des ambulances disponibles :</strong>
                 {% for b in relais_m2.bases %}Base {{ b.id }}{% if not loop.last %}, {% endif %}{% endfor %}
-                ({{ relais_m2.horodatage or 'dernier calcul M2' }}).
+                ({{ relais_m2.horodatage or 'dernier calcul' }}).
             </div>
             <div style="display:flex; gap:.5rem; flex-wrap:wrap;">
-                <a id="btn-importer-m2" href="{{ url_for('m3.page_m3', source='m2') }}" class="m3-btn" style="text-decoration:none; padding:.42rem .88rem; font-size:.82rem;">Importer les bases de M2 →</a>
-                <a href="{{ url_for('m2.page_m2') }}" class="m3-btn secondaire" style="text-decoration:none; padding:.42rem .8rem; font-size:.82rem;">Ouvrir M2</a>
+                <a id="btn-importer-m2" href="{{ url_for('m3.page_m3', source='m2') }}" class="m3-btn" style="text-decoration:none; padding:.42rem .88rem; font-size:.82rem;">Importer ces bases →</a>
+                <a href="{{ url_for('m2.page_m2') }}" class="m3-btn secondaire" style="text-decoration:none; padding:.42rem .8rem; font-size:.82rem;">Ouvrir Emplacement des ambulances</a>
             </div>
         </div>
         {% else %}
         <div id="m3-relais-m2-banner" class="m3-relay-banner">
             <div>
-                <strong>Relais M2 → M3 :</strong> aucune base optimisée dans M2 pour le moment (bases par défaut actives).
+                <strong>Relais Ambulances → Tournées :</strong> aucune base optimisée dans Emplacement des ambulances pour le moment (bases par défaut actives).
             </div>
-            <a href="{{ url_for('m2.page_m2') }}" class="m3-btn secondaire" style="text-decoration:none; padding:.4rem .85rem; font-size:.82rem;">Choisir les bases dans M2 →</a>
+            <a href="{{ url_for('m2.page_m2') }}" class="m3-btn secondaire" style="text-decoration:none; padding:.4rem .85rem; font-size:.82rem;">Choisir les bases (Ambulances) →</a>
         </div>
         {% endif %}
         <div class="m3-form-grid">
@@ -96,7 +96,7 @@
                     </label>
                     {% endfor %}
                 </div>
-                <small>Bases issues de M2 ; chaque ambulance part de sa base et y revient.</small>
+                <small>Bases issues d'Emplacement des ambulances ; chaque ambulance part de sa base et y revient.</small>
             </div>
             <div class="m3-field">
                 <label for="taux_lits_libres">Lits libres par hôpital (%)</label>
