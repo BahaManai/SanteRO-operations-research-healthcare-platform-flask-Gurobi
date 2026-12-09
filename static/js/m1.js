@@ -207,7 +207,7 @@
     const mapError = q('[data-scenario-map-error]', scenarioDialog);
     const loading = q('[data-scenario-loading]', scenarioDialog);
     const saveButton = q('[data-save-scenario]', scenarioDialog);
-    const palette = ['#087f5b', '#7357c8', '#d97706', '#2563a6', '#bc4c79', '#548235', '#07839a', '#ac6d18'];
+    const palette = ['#4f46e5', '#7357c8', '#d97706', '#2563a6', '#bc4c79', '#548235', '#07839a', '#ac6d18'];
     let scenarios = [];
     let finalScenarioId = 'initial';
     let editingScenarioId = null;

@@ -67,3 +67,25 @@ def test_navbar_toujours_sombre_et_entete_m7_aligne():
     assert "body.mod-m7 .m7-page-hero {" in theme_css
     assert "border-top: 3px solid var(--accent) !important;" in theme_css
     assert "border-radius: 20px !important;" in theme_css
+
+
+def test_hero_accueil_toujours_sombre():
+    client = create_app().test_client()
+    theme_css = client.get("/static/css/theme.css").get_data(as_text=True)
+
+    # Le hero de la page d'accueil doit rester sombre même en mode clair
+    assert 'html[data-theme="light"] body.mod-home .home-hero' not in theme_css
+    assert "body.mod-home .home-hero {\n    color: #ffffff;" in theme_css
+    assert "#0f172a;" in theme_css
+
+
+def test_m1_aligne_sur_charte_unifiee_indigo():
+    client = create_app().test_client()
+    theme_css = client.get("/static/css/theme.css").get_data(as_text=True)
+
+    assert "body.mod-m1 .m1-hero {" in theme_css
+    assert "background: var(--hero-surface);" in theme_css
+    assert "border-top: 3px solid var(--accent);" in theme_css
+    assert "body.mod-m1 .m1-panel {" in theme_css
+    assert "body.mod-m1 .m1-btn {" in theme_css
+    assert 'html[data-theme="dark"] body.mod-m1 .m1-btn' in theme_css

@@ -801,6 +801,13 @@ def page_m6():
                 etat["besoins_min"][s] = [request.form.get(f"besoin_{s}_{j}", "0") for j in range(28)]
     echanges = _charger_etat_echanges()
     plan_actif = echanges.get("active_plan")
+    afficher_resultat = bool(
+        resultat is not None
+        or request.args.get("echange")
+        or request.args.get("absence")
+        or erreur_echange
+        or erreur_absence
+    )
     if resultat is None and plan_actif:
         resultat = plan_actif["result"]
     contexte_actif = plan_actif.get("context", {}) if plan_actif else {}
@@ -863,7 +870,8 @@ def page_m6():
     erreur = _libelliser_ids(erreur, erreurs_personnel) if erreur else None
     erreur_personnel = _libelliser_ids(erreur_personnel, registre) if erreur_personnel else None
     erreur_echange = _libelliser_ids(erreur_echange, contexte_actif.get("infirmiers", [])) if erreur_echange else None
-    return render_template("m6_personnel.html", etat=etat, resultat=resultat, erreur=erreur,
+    return render_template("m6_personnel.html", etat=etat, resultat=resultat,
+                           afficher_resultat=afficher_resultat, erreur=erreur,
                            erreur_personnel=erreur_personnel, formulaire_personnel=formulaire_personnel,
                            ouvrir_dialogue=ouvrir_dialogue,
                            succes_personnel=messages_personnel.get(request.args.get("personnel")),
