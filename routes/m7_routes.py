@@ -1616,6 +1616,8 @@ def _render_m7_affectation_page(
             (p for p in saved_hospital.get("patients_attente_urgences", []) if str(p.get("id", "")) == req_pid),
             None,
         )
+    reservations = saved_hospital.get("reservations_lits", [])
+    next_prg_id = f"PRG-{len(reservations) + 1:02d}"
     return render_template(
         "m7_affectation.html",
         patients=patients,
@@ -1633,12 +1635,14 @@ def _render_m7_affectation_page(
         saved_hospital=saved_hospital,
         saved_summary=saved_summary,
         saved_hospital_json=json.dumps(saved_hospital, ensure_ascii=False),
+        reservations=reservations,
+        next_prg_id=next_prg_id,
         all_services=all_services,
         current_date_str=current_date_str,
         today_iso=datetime.now().strftime("%Y-%m-%d"),
         prefill_patient=prefill_patient,
-        error=error,
-        flash_success=flash_success,
+        error=error or request.args.get("err"),
+        flash_success=flash_success or request.args.get("msg"),
         active_tab=active_tab,
         active_choice=active_choice,
     )
@@ -1694,7 +1698,7 @@ def page_affectation_m7():
                 pass
 
     choix = request.args.get("choix", "urgence")
-    if choix not in ("urgence", "planification"):
+    if choix not in ("urgence", "planification", "programmee"):
         choix = "urgence"
 
     # Par défaut, aucun lit pré-chargé : l'utilisateur ajoute ses lits ou charge ceux de son hôpital
@@ -4448,10 +4452,10 @@ def page_affectation_programmee_m7():
             req_duration = 1
 
         if req_start is None:
-            return redirect(url_for("m7.page_affectation_programmee_m7", err="Date d'entrée invalide."))
+            return redirect(url_for("m7.page_affectation_m7", choix="programmee", err="Date d'entrée invalide."))
         bed = next((b for b in lits if b["id"] == chosen_bed_id), None)
         if bed is None:
-            return redirect(url_for("m7.page_affectation_programmee_m7", err="Veuillez sélectionner un lit disponible."))
+            return redirect(url_for("m7.page_affectation_m7", choix="programmee", err="Veuillez sélectionner un lit disponible."))
 
         ok, reason, clean_days = _evaluate_bed_for_period(
             bed=bed,
@@ -4466,7 +4470,7 @@ def page_affectation_programmee_m7():
             gender=gender,
         )
         if not ok:
-            return redirect(url_for("m7.page_affectation_programmee_m7", err=f"Lit {chosen_bed_id} non disponible : {reason}"))
+            return redirect(url_for("m7.page_affectation_m7", choix="programmee", err=f"Lit {chosen_bed_id} non disponible : {reason}"))
 
         req_end = req_start + timedelta(days=req_duration)
         end_with_clean = req_end + timedelta(days=clean_days)
@@ -4502,31 +4506,18 @@ def page_affectation_programmee_m7():
         clean_note = f" (+ {clean_days} j nettoyage isolement)" if clean_days > 0 else ""
         return redirect(
             url_for(
-                "m7.page_affectation_programmee_m7",
+                "m7.page_affectation_m7",
+                choix="programmee",
                 msg=f"Affectation programmée enregistrée : {full_name} sur le lit {bed['id']} du {new_res['date_debut']} au {new_res['date_fin']}{clean_note}.",
             )
         )
 
-    all_services = sorted(
-        {
-            *(b.get("service", "") for b in lits if b.get("service")),
-            *(s for bl in state.get("blocs", []) for s in bl.get("services", [])),
-        }
-    )
-    if not all_services:
-        all_services = ["cardiologie", "pneumologie", "reanimation", "urgences", "chirurgie", "infectiologie", "pediatrie"]
-
-    next_prg_id = f"PRG-{len(reservations) + 1:02d}"
-    return render_template(
-        "m7_affectation_programmee.html",
-        saved_hospital=state,
-        reservations=reservations,
-        all_services=all_services,
-        next_prg_id=next_prg_id,
-        today_iso=datetime.now().strftime("%Y-%m-%d"),
-        flash_success=request.args.get("msg"),
-        error=request.args.get("err"),
-    )
+    redirect_kwargs = {"choix": "programmee"}
+    if request.args.get("msg"):
+        redirect_kwargs["msg"] = request.args.get("msg")
+    if request.args.get("err"):
+        redirect_kwargs["err"] = request.args.get("err")
+    return redirect(url_for("m7.page_affectation_m7", **redirect_kwargs))
 
 
 @bp.route("/affectation-programmee/annuler", methods=["POST"])
@@ -4548,4 +4539,4 @@ def annuler_affectation_programmee_m7():
         return redirect(url_for("m7.page_calendrier_hopital_m7", msg=msg))
     if next_page == "patients":
         return redirect(url_for("m7.page_patients_m7", msg=msg))
-    return redirect(url_for("m7.page_affectation_programmee_m7", msg=msg))
+    return redirect(url_for("m7.page_affectation_m7", choix="programmee", msg=msg))

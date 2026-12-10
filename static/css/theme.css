@@ -1377,6 +1377,7 @@ html[data-theme="dark"] body.mod-m6 .m6-exchange-section textarea {
 
 /* M7 : Mode Sombre /m7/affectation (formulaire urgence + badges Choix 1 / Choix 2) & libellés plan */
 html[data-theme="dark"] body.mod-m7 .m7-urg-box,
+html[data-theme="dark"] body.mod-m7 .m7-prg-card,
 html[data-theme="dark"] body.mod-m7 .m7-choice-card {
     background: var(--surface) !important;
     border-color: var(--border) !important;
@@ -1384,13 +1385,35 @@ html[data-theme="dark"] body.mod-m7 .m7-choice-card {
 }
 html[data-theme="dark"] body.mod-m7 .m7-urg-box h2,
 html[data-theme="dark"] body.mod-m7 .m7-urg-box label,
+html[data-theme="dark"] body.mod-m7 .m7-prg-card h2,
+html[data-theme="dark"] body.mod-m7 .m7-prg-field label,
 html[data-theme="dark"] body.mod-m7 .m7-choice-card strong {
     color: var(--text) !important;
 }
 html[data-theme="dark"] body.mod-m7 .m7-urg-box p,
+html[data-theme="dark"] body.mod-m7 .m7-prg-card p,
 html[data-theme="dark"] body.mod-m7 .m7-choice-card span:not(.m7-choice-tag) {
     color: var(--muted) !important;
 }
+html[data-theme="dark"] body.mod-m7 .m7-prg-field input,
+html[data-theme="dark"] body.mod-m7 .m7-prg-field select {
+    background: var(--surface-2) !important;
+    border-color: var(--border-strong) !important;
+    color: var(--text) !important;
+}
+html[data-theme="dark"] body.mod-m7 .m7-prg-badge,
+html[data-theme="dark"] body.mod-m7 .m7-period-preview {
+    background: rgba(34, 211, 238, .15) !important;
+    border-color: rgba(34, 211, 238, .35) !important;
+    color: #67e8f9 !important;
+}
+html[data-theme="dark"] body.mod-m7 .m7-bed-choice-card,
+html[data-theme="dark"] body.mod-m7 .m7-unavail-item {
+    background: var(--surface-2) !important;
+    border-color: var(--border) !important;
+    color: var(--text) !important;
+}
+html[data-theme="dark"] body.mod-m7 .m7-bed-choice-card strong { color: var(--text) !important; }
 html[data-theme="dark"] body.mod-m7 .m7-choice-tag {
     background: rgba(34, 211, 238, .18) !important;
     color: #67e8f9 !important;
